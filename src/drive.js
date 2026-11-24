@@ -1,0 +1,223 @@
+// Google Drive: sign in (Google Identity Services), browse folders, pull course files, save notes.
+import { getSettings } from './settings.js';
+import { extractSections, textToSections, slidesTextToSections, canExtract } from './extract.js';
+
+const SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+const API = 'https://www.googleapis.com/drive/v3';
+const FOLDER = 'application/vnd.google-apps.folder';
+const GDOC = 'application/vnd.google-apps.document';
+const GSLIDES = 'application/vnd.google-apps.presentation';
+const GSHEET = 'application/vnd.google-apps.spreadsheet';
+const SHORTCUT = 'application/vnd.google-apps.shortcut';
+
+let token = null;
+let tokenExpiry = 0;
+let tokenClient = null;
+let gisLoaded = null;
+
+function loadGis() {
+  if (!gisLoaded) {
+    gisLoaded = new Promise((resolve, reject) => {
+      if (window.google?.accounts?.oauth2) return resolve();
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        gisLoaded = null;
+        reject(new Error('Could not load Google sign-in. Check your connection.'));
+      };
+      document.head.appendChild(s);
+    });
+  }
+  return gisLoaded;
+}
+
+export const isConnected = () => !!token && Date.now() < tokenExpiry;
+
+export async function connect({ silent = false } = {}) {
+  const clientId = getSettings().googleClientId?.trim();
+  if (!clientId) throw new Error('Add your Google OAuth Client ID in Settings first (see README → "Google Drive setup").');
+  await loadGis();
+  return new Promise((resolve, reject) => {
+    tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: SCOPES,
+      callback: (resp) => {
+        if (resp.error) return reject(new Error(resp.error_description || resp.error));
+        token = resp.access_token;
+        tokenExpiry = Date.now() + (Number(resp.expires_in) - 60) * 1000;
+        try {
+          sessionStorage.setItem('cnt-gtoken', JSON.stringify({ token, tokenExpiry }));
+        } catch {}
+        resolve(token);
+      },
+      error_callback: (err) => reject(new Error(err?.message || 'Google sign-in was closed.')),
+    });
+    tokenClient.requestAccessToken({ prompt: silent ? '' : undefined });
+  });
+}
+
+// Reuse a token from this tab session so a page reload mid-class doesn't need a new sign-in.
+try {
+  const saved = JSON.parse(sessionStorage.getItem('cnt-gtoken') || 'null');
+  if (saved && Date.now() < saved.tokenExpiry) ({ token, tokenExpiry } = saved);
+} catch {}
+
+async function ensureToken() {
+  if (isConnected()) return token;
+  return connect({ silent: true });
+}
+
+async function api(path, { method = 'GET', headers = {}, body, raw = false, base = API } = {}, retry = true) {
+  const t = await ensureToken();
+  const res = await fetch(path.startsWith('http') ? path : base + path, {
+    method,
+    headers: { Authorization: `Bearer ${t}`, ...headers },
+    body,
+  });
+  if (res.status === 401 && retry) {
+    token = null;
+    return api(path, { method, headers, body, raw, base }, false);
+  }
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try {
+      msg = (await res.json()).error?.message || msg;
+    } catch {}
+    throw new Error(`Google Drive: ${msg}`);
+  }
+  return raw ? res : res.json();
+}
+
+const FIELDS = 'id,name,mimeType,modifiedTime,size,parents,shortcutDetails,webViewLink';
+
+async function list(q, { orderBy = 'folder,name', pageSize = 200 } = {}) {
+  const files = [];
+  let pageToken = '';
+  do {
+    const params = new URLSearchParams({
+      q,
+      fields: `nextPageToken,files(${FIELDS})`,
+      pageSize: String(pageSize),
+      orderBy,
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+    const r = await api(`/files?${params}`);
+    files.push(...r.files);
+    pageToken = r.nextPageToken;
+  } while (pageToken);
+  return files;
+}
+
+/** Folders inside a folder ('root' for My Drive, 'shared' for Shared with me). */
+export function listFolders(parent = 'root') {
+  if (parent === 'shared') return list(`sharedWithMe and mimeType='${FOLDER}' and trashed=false`);
+  return list(`'${parent}' in parents and mimeType='${FOLDER}' and trashed=false`);
+}
+
+export function searchFolders(name) {
+  const safe = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return list(`name contains '${safe}' and mimeType='${FOLDER}' and trashed=false`, { orderBy: 'modifiedTime desc', pageSize: 50 });
+}
+
+export function getFile(id) {
+  return api(`/files/${id}?fields=${FIELDS}&supportsAllDrives=true`);
+}
+
+/** Pull a folder id out of a pasted Drive link (or accept a raw id). */
+export function parseFolderId(input) {
+  const s = input.trim();
+  const m = s.match(/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
+  if (m) return m[1];
+  if (/^[\w-]{10,}$/.test(s)) return s;
+  return null;
+}
+
+export function isUsable(f) {
+  return [GDOC, GSLIDES, GSHEET].includes(f.mimeType) || canExtract(f.name, f.mimeType);
+}
+
+/** Every usable file under a folder, recursing into sub-folders (path recorded for display). */
+export async function listFolderFiles(folderId, path = '', depth = 0, seen = new Set()) {
+  if (seen.has(folderId) || depth > 6) return [];
+  seen.add(folderId);
+  const items = await list(`'${folderId}' in parents and trashed=false`);
+  const out = [];
+  for (let f of items) {
+    if (f.mimeType === SHORTCUT && f.shortcutDetails?.targetId) {
+      try {
+        f = { ...(await getFile(f.shortcutDetails.targetId)), name: f.name };
+      } catch {
+        continue;
+      }
+    }
+    if (f.mimeType === FOLDER) out.push(...(await listFolderFiles(f.id, `${path}${f.name}/`, depth + 1, seen)));
+    else if (isUsable(f)) out.push({ ...f, path });
+  }
+  return out;
+}
+
+async function exportText(id, mime) {
+  const res = await api(`/files/${id}/export?mimeType=${encodeURIComponent(mime)}`, { raw: true });
+  return res.text();
+}
+
+/** Download + extract a Drive file into sections. */
+export async function fetchSections(file) {
+  if (file.mimeType === GDOC) {
+    let text;
+    try {
+      text = await exportText(file.id, 'text/markdown');
+    } catch {
+      text = await exportText(file.id, 'text/plain');
+    }
+    return textToSections(text);
+  }
+  if (file.mimeType === GSLIDES) return slidesTextToSections(await exportText(file.id, 'text/plain'));
+  if (file.mimeType === GSHEET) return textToSections(await exportText(file.id, 'text/csv'));
+  if (file.size && Number(file.size) > 60 * 1024 * 1024) throw new Error('File is larger than 60 MB; skipped.');
+  const res = await api(`/files/${file.id}?alt=media&supportsAllDrives=true`, { raw: true });
+  const buf = await res.arrayBuffer();
+  return extractSections(buf, { name: file.name, mimeType: file.mimeType });
+}
+
+// ---------- Saving notes back to Drive ----------
+
+async function findOrCreateFolder(name, parent) {
+  const safe = name.replace(/'/g, "\\'");
+  const q = `name='${safe}' and mimeType='${FOLDER}' and trashed=false` + (parent ? ` and '${parent}' in parents` : ` and 'root' in parents`);
+  const found = await list(q, { orderBy: 'name', pageSize: 10 });
+  if (found[0]) return found[0].id;
+  const created = await api('/files?fields=id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: FOLDER, parents: parent ? [parent] : undefined }),
+  });
+  return created.id;
+}
+
+/**
+ * Save a note into "Class Notes/<Course>/" in your Drive as a Google Doc (converted from Markdown).
+ * Returns the Drive file id; pass it back in to update the same document.
+ */
+export async function saveNoteToDrive({ title, markdown, courseName, fileId }) {
+  const boundary = 'cnt' + Math.random().toString(36).slice(2);
+  let meta = { name: title, mimeType: GDOC };
+  let method = 'POST';
+  let url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink';
+  if (fileId) {
+    method = 'PATCH';
+    url = `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,webViewLink`;
+    meta = { name: title };
+  } else {
+    const root = await findOrCreateFolder('Class Notes');
+    meta.parents = [await findOrCreateFolder(courseName || 'General', root)];
+  }
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+    `--${boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${markdown}\r\n--${boundary}--`;
+  return api(url, { method, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+}

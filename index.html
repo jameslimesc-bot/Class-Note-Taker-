@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Class Notes</title>
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📓</text></svg>" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <aside id="sidebar" class="sidebar">
+        <div class="brand"><span>📓</span> Class Notes</div>
+        <div class="course-row">
+          <select id="courseSelect" aria-label="Course"></select>
+          <button id="courseEditBtn" class="icon-btn" title="Course settings">✎</button>
+          <button id="courseAddBtn" class="icon-btn" title="New course">＋</button>
+        </div>
+        <button id="newNoteBtn" class="primary wide" title="Ctrl+Alt+N">＋ New lecture</button>
+        <input id="noteSearch" type="search" placeholder="Search notes… (Ctrl+Shift+F)" />
+        <ul id="noteList" class="note-list"></ul>
+        <div class="side-foot">
+          <button id="cardsBtn" class="ghost wide">🃏 Flashcards <span id="dueCount" class="pill"></span></button>
+          <button id="settingsBtn" class="ghost wide">⚙️ Settings</button>
+          <button id="helpBtn" class="ghost wide">⌨️ Shortcuts <kbd>Ctrl /</kbd></button>
+        </div>
+      </aside>
+
+      <main id="main" class="main">
+        <header class="note-head">
+          <button id="sidebarToggle" class="icon-btn" title="Toggle sidebar (Ctrl+Alt+B)">☰</button>
+          <div class="title-wrap">
+            <input id="noteTitle" class="note-title" placeholder="Lecture title" aria-label="Lecture title" />
+            <input id="noteDate" type="date" class="note-date" aria-label="Lecture date" />
+          </div>
+          <div class="class-controls">
+            <button id="classBtn" class="class-btn" title="Start/pause the class timer (Ctrl+Alt+S)">▶ Start class</button>
+            <span id="timer" class="timer" title="Time since class started">00:00</span>
+            <button id="micBtn" class="icon-btn" title="Live transcript (Ctrl+Alt+M)">🎙️</button>
+          </div>
+          <div class="seg" role="group" aria-label="View">
+            <button data-view="edit" title="Write">Write</button>
+            <button data-view="split" title="Write + preview">Split</button>
+            <button data-view="preview" title="Preview (Ctrl+Shift+P)">Read</button>
+          </div>
+          <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)">⤢</button>
+          <div class="menu-wrap">
+            <button id="moreBtn" class="icon-btn" title="More">⋯</button>
+            <div id="moreMenu" class="menu" hidden>
+              <button data-act="drive-save">☁️ Save to Google Drive</button>
+              <button data-act="export-md">⬇️ Download Markdown</button>
+              <button data-act="print">🖨️ Print / PDF</button>
+              <button data-act="copy-md">📋 Copy all notes</button>
+              <button data-act="history">🕘 Restore earlier version</button>
+              <hr />
+              <button data-act="delete" class="danger">🗑️ Delete lecture</button>
+            </div>
+          </div>
+        </header>
+        <div class="toolbar" id="toolbar">
+          <button data-fmt="h2" title="Heading (Ctrl+Alt+1/2/3)">H</button>
+          <button data-fmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+          <button data-fmt="bullet" title="Bullet list">•</button>
+          <button data-fmt="todo" title="Checkbox">☐</button>
+          <button data-fmt="math" title="Math $…$ (Ctrl+M)">∑</button>
+          <span class="sep"></span>
+          <button data-fmt="time" title="Insert timestamp (Ctrl+;)">⏱</button>
+          <button data-fmt="star" title="Mark important (Alt+I)">⭐</button>
+          <button data-fmt="confused" title="Mark confusing – explain later (Alt+Q)">❓</button>
+          <button data-fmt="todo-pin" title="Assignment / exam info (Alt+A)">📌</button>
+          <button data-fmt="def" title="Definition line: term :: meaning (Alt+D)">≝</button>
+          <span class="sep"></span>
+          <button data-fmt="explain" class="ai" title="Explain selection or current line (Ctrl+E)">✨ Explain</button>
+          <button data-fmt="ask" class="ai" title="Ask about anything (Ctrl+K)">💬 Ask</button>
+          <button data-fmt="catchup" class="ai" title="What did I just miss? (Ctrl+Shift+U)">⏪ Catch up</button>
+        </div>
+        <div id="editorWrap" class="editor-wrap">
+          <textarea id="editor" spellcheck="true" placeholder="Start typing your notes…
+
+Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  mark something confusing
+       Ctrl+K  ask the assistant         ·   Ctrl+E  explain the current line   ·   term :: definition  becomes a flashcard"></textarea>
+          <div id="preview" class="md preview"></div>
+        </div>
+        <footer class="status">
+          <span id="saveState">Saved</span>
+          <span id="wordCount"></span>
+          <span id="ctxMode" class="muted"></span>
+          <span class="grow"></span>
+          <span id="liveCaption" class="live-caption"></span>
+        </footer>
+      </main>
+
+      <div id="panelResizer" class="resizer" title="Drag to resize"></div>
+
+      <aside id="panel" class="panel">
+        <nav class="tabs" role="tablist">
+          <button data-tab="ask" role="tab">💬 Ask</button>
+          <button data-tab="transcript" role="tab">🎙️ Transcript</button>
+          <button data-tab="review" role="tab">🧠 Review</button>
+          <button data-tab="sources" role="tab">📚 Sources</button>
+        </nav>
+
+        <section id="tab-ask" class="tab">
+          <div id="chat" class="chat"></div>
+          <form id="askForm" class="ask-form">
+            <div id="selChip" class="sel-chip" hidden><span></span><button type="button" title="Remove">✕</button></div>
+            <div class="chips">
+              <button type="button" data-q="explain">Explain</button>
+              <button type="button" data-q="example">Example</button>
+              <button type="button" data-q="simpler">Simpler</button>
+              <button type="button" data-q="why">Why?</button>
+              <button type="button" data-q="connect">How does it connect?</button>
+              <span class="grow"></span>
+              <div class="seg small" id="styleSeg" title="Answer length (Ctrl+Shift+D toggles)">
+                <button type="button" data-style="quick">Quick</button>
+                <button type="button" data-style="deep">Deep</button>
+              </div>
+            </div>
+            <div class="ask-row">
+              <textarea id="askInput" rows="2" placeholder="Ask about the course…  (Enter to send, Esc back to notes)"></textarea>
+              <button id="askSend" class="primary" type="submit" title="Send">➤</button>
+            </div>
+            <div class="ask-foot">
+              <button type="button" id="newChatBtn" class="link">New chat</button>
+              <span id="askHint" class="muted"></span>
+            </div>
+          </form>
+        </section>
+
+        <section id="tab-transcript" class="tab" hidden>
+          <div class="tab-head">
+            <button id="micBtn2" class="primary">🎙️ Start transcript</button>
+            <button id="catchupBtn" class="ghost">⏪ Catch me up</button>
+            <span class="grow"></span>
+            <button id="transcriptCopy" class="icon-btn" title="Copy transcript">📋</button>
+            <button id="transcriptClear" class="icon-btn" title="Clear transcript">🗑️</button>
+          </div>
+          <p class="hint" id="speechHint">Uses your browser's speech recognition (Chrome or Edge) to transcribe the lecturer. The assistant uses the last few minutes to answer "what did they just say?" questions. Click a line to add it to your notes.</p>
+          <div id="transcript" class="transcript"></div>
+          <div id="interim" class="interim"></div>
+        </section>
+
+        <section id="tab-review" class="tab" hidden>
+          <div class="tool-grid" id="toolGrid"></div>
+          <div class="card-gen">
+            <button id="genCardsBtn" class="ghost wide">🃏 Make flashcards from this lecture</button>
+            <button id="extractCardsBtn" class="ghost wide" title="Lines written as  term :: definition">≝ Add my "term :: definition" lines as cards</button>
+          </div>
+          <div id="reviewOut" class="review-out"></div>
+        </section>
+
+        <section id="tab-sources" class="tab" hidden>
+          <div id="sourcesView"></div>
+        </section>
+      </aside>
+    </div>
+
+    <dialog id="modal" class="modal"><div id="modalBody"></div></dialog>
+    <div id="citePop" class="cite-pop" hidden></div>
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
