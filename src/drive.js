@@ -82,15 +82,28 @@ async function api(path, { method = 'GET', headers = {}, body, raw = false, base
   }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    let reason = '';
     try {
-      msg = (await res.json()).error?.message || msg;
+      const j = (await res.json()).error;
+      msg = j?.message || msg;
+      reason = j?.errors?.[0]?.reason || '';
     } catch {}
-    throw new Error(`Google Drive: ${msg}`);
+    const err = new Error(`Google Drive: ${msg}`);
+    err.status = res.status;
+    err.reason = reason;
+    throw err;
   }
   return raw ? res : res.json();
 }
 
-const FIELDS = 'id,name,mimeType,modifiedTime,size,parents,shortcutDetails,webViewLink';
+const FIELDS = 'id,name,mimeType,modifiedTime,size,parents,shortcutDetails,webViewLink,appProperties';
+
+// Private Drive tag on every file and folder this app creates (other tools use their own, e.g. gtsync=1).
+const TAG = { cnt: '1' };
+export const isOwnFile = (f) => f?.appProperties?.cnt === '1';
+
+/** Name comparison that ignores case, accents and punctuation ("Notes" = "notes" = "NOTES!"). */
+export const normName = (s) => (s || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 async function list(q, { orderBy = 'folder,name', pageSize = 200 } = {}) {
   const files = [];
@@ -140,7 +153,11 @@ export function isUsable(f) {
   return [GDOC, GSLIDES, GSHEET].includes(f.mimeType) || canExtract(f.name, f.mimeType);
 }
 
-/** Every usable file under a folder, recursing into sub-folders (path recorded for display). */
+/**
+ * Every usable file under a folder, recursing into sub-folders (path recorded for display).
+ * Skips this app's own files and folders, and a "Notes" folder directly inside the linked folder,
+ * so saved lecture notes are never pulled back in as course sources.
+ */
 export async function listFolderFiles(folderId, path = '', depth = 0, seen = new Set()) {
   if (seen.has(folderId) || depth > 6) return [];
   seen.add(folderId);
@@ -154,8 +171,11 @@ export async function listFolderFiles(folderId, path = '', depth = 0, seen = new
         continue;
       }
     }
-    if (f.mimeType === FOLDER) out.push(...(await listFolderFiles(f.id, `${path}${f.name}/`, depth + 1, seen)));
-    else if (isUsable(f)) out.push({ ...f, path });
+    if (isOwnFile(f)) continue;
+    if (f.mimeType === FOLDER) {
+      if (depth === 0 && normName(f.name) === 'notes') continue;
+      out.push(...(await listFolderFiles(f.id, `${path}${f.name}/`, depth + 1, seen)));
+    } else if (isUsable(f)) out.push({ ...f, path });
   }
   return out;
 }
@@ -184,40 +204,139 @@ export async function fetchSections(file) {
   return extractSections(buf, { name: file.name, mimeType: file.mimeType });
 }
 
+// ---------- Google Picker (grants this app write access to a folder you choose) ----------
+
+let pickerLoaded = null;
+function loadPicker() {
+  if (!pickerLoaded) {
+    pickerLoaded = new Promise((resolve, reject) => {
+      const done = () => window.gapi.load('picker', { callback: resolve, onerror: reject });
+      if (window.gapi?.load) return done();
+      const s = document.createElement('script');
+      s.src = 'https://apis.google.com/js/api.js';
+      s.async = true;
+      s.onload = done;
+      s.onerror = () => {
+        pickerLoaded = null;
+        reject(new Error('Could not load the Google folder picker. Check your connection.'));
+      };
+      document.head.appendChild(s);
+    });
+  }
+  return pickerLoaded;
+}
+
+export const pickerConfigured = () => !!getSettings().googleProjectNumber?.trim();
+
+/**
+ * Open Google's own folder picker. A folder chosen here is shared with this app under the
+ * drive.file scope, which is what lets it create the course's Notes/ sub-folder.
+ * Resolves to { id, name } or null if cancelled.
+ */
+export async function pickFolder() {
+  const { googleProjectNumber, googleApiKey } = getSettings();
+  if (!googleProjectNumber?.trim()) throw new Error('Add your Google Cloud project number in Settings → Google Drive to use the Google folder picker (see README).');
+  const t = await ensureToken();
+  await loadPicker();
+  const P = window.google.picker;
+  return new Promise((resolve) => {
+    const view = new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setParent('root');
+    const shared = new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setEnableDrives(true);
+    const b = new P.PickerBuilder()
+      .setOAuthToken(t)
+      .setAppId(googleProjectNumber.trim())
+      .addView(view)
+      .addView(shared)
+      .setTitle('Choose the course folder')
+      .setCallback((data) => {
+        if (data.action === P.Action.PICKED) {
+          const d = data.docs[0];
+          resolve({ id: d.id, name: d.name });
+        } else if (data.action === P.Action.CANCEL) resolve(null);
+      });
+    if (googleApiKey?.trim()) b.setDeveloperKey(googleApiKey.trim());
+    b.build().setVisible(true);
+  });
+}
+
 // ---------- Saving notes back to Drive ----------
 
-async function findOrCreateFolder(name, parent) {
-  const safe = name.replace(/'/g, "\\'");
-  const q = `name='${safe}' and mimeType='${FOLDER}' and trashed=false` + (parent ? ` and '${parent}' in parents` : ` and 'root' in parents`);
-  const found = await list(q, { orderBy: 'name', pageSize: 10 });
-  if (found[0]) return found[0].id;
-  const created = await api('/files?fields=id', {
+/** True when Drive refused because this app may not write there (not a rate limit or outage). */
+export function isAccessError(e) {
+  if (e?.status === 404) return true;
+  return e?.status === 403 && !/rateLimit|quota/i.test(e.reason || '');
+}
+
+/** Find a folder by name inside `parent` (case/punctuation-insensitive), or create it. */
+async function findOrCreateFolder(name, parent = 'root') {
+  const found = await list(`'${parent}' in parents and mimeType='${FOLDER}' and trashed=false`, { orderBy: 'name' });
+  const want = normName(name);
+  const match = found.find((f) => normName(f.name) === want);
+  if (match) return match.id;
+  const created = await api('/files?fields=id&supportsAllDrives=true', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, mimeType: FOLDER, parents: parent ? [parent] : undefined }),
+    body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent], appProperties: TAG }),
   });
   return created.id;
 }
 
-/**
- * Save a note into "Class Notes/<Course>/" in your Drive as a Google Doc (converted from Markdown).
- * Returns the Drive file id; pass it back in to update the same document.
- */
-export async function saveNoteToDrive({ title, markdown, courseName, fileId }) {
+async function upload({ title, markdown, fileId, parent }) {
   const boundary = 'cnt' + Math.random().toString(36).slice(2);
-  let meta = { name: title, mimeType: GDOC };
-  let method = 'POST';
-  let url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink';
-  if (fileId) {
-    method = 'PATCH';
-    url = `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,webViewLink`;
-    meta = { name: title };
-  } else {
-    const root = await findOrCreateFolder('Class Notes');
-    meta.parents = [await findOrCreateFolder(courseName || 'General', root)];
+  const fields = 'fields=id,webViewLink,parents&supportsAllDrives=true';
+  let meta = { name: title };
+  let method = 'PATCH';
+  let url = `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&${fields}`;
+  if (!fileId) {
+    method = 'POST';
+    url = `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&${fields}`;
+    meta = { name: title, mimeType: GDOC, parents: [parent], appProperties: TAG };
   }
   const body =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
     `--${boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${markdown}\r\n--${boundary}--`;
   return api(url, { method, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+}
+
+/**
+ * Save a note to Drive as a Google Doc (converted from Markdown).
+ * - Updating (fileId given): the same Doc is updated wherever it lives.
+ * - New note with a course home folder: saved in "<home>/Notes/" (Notes is reused or created).
+ * - No home folder, or the app may not write there: saved in "Class Notes/<Course>/".
+ * Returns { id, webViewLink, location: 'course' | 'fallback' | undefined, folderId, accessError }.
+ */
+export async function saveNoteToDrive({ title, markdown, courseName, fileId, homeFolderId }) {
+  if (fileId) return upload({ title, markdown, fileId });
+  let accessError = null;
+  if (homeFolderId) {
+    try {
+      const folderId = await findOrCreateFolder('Notes', homeFolderId);
+      const r = await upload({ title, markdown, parent: folderId });
+      return { ...r, location: 'course', folderId };
+    } catch (e) {
+      if (!isAccessError(e)) throw e;
+      accessError = e;
+    }
+  }
+  const root = await findOrCreateFolder('Class Notes');
+  const folderId = await findOrCreateFolder(courseName || 'General', root);
+  const r = await upload({ title, markdown, parent: folderId });
+  return { ...r, location: 'fallback', folderId, accessError };
+}
+
+/** Move a note Doc this app created into "<home>/Notes/". Returns { id, webViewLink, folderId } or { gone: true }. */
+export async function moveNoteToCourse(fileId, homeFolderId) {
+  let f;
+  try {
+    f = await getFile(fileId);
+  } catch (e) {
+    if (e.status === 404) return { gone: true }; // the Doc was deleted from Drive
+    throw e;
+  }
+  const folderId = await findOrCreateFolder('Notes', homeFolderId);
+  if (f.parents?.includes(folderId)) return { ...f, folderId };
+  const params = new URLSearchParams({ addParents: folderId, fields: 'id,webViewLink,parents', supportsAllDrives: 'true' });
+  if (f.parents?.length) params.set('removeParents', f.parents.join(','));
+  const r = await api(`/files/${fileId}?${params}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  return { ...r, folderId };
 }

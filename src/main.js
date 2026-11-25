@@ -799,7 +799,9 @@ function renderSources() {
   v.innerHTML = `
     <div class="box">
       <h4>Google Drive folders <button class="link" id="addFolderBtn">＋ Link folder</button></h4>
-      ${folders.length ? folders.map((f) => `<div class="row"><span>📁 ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder(s) where you keep this course\'s slides, readings and e-class files. Sub-folders are included.</p>'}
+      ${folders.length ? folders.map((f, i) => `<div class="row"><span>${i ? '📁' : '🏠'} ${esc(f.name)}</span>${i ? '' : '<span class="muted" title="Notes you save to Drive go in this folder\'s Notes/ sub-folder">home</span>'}<span class="grow"></span>${i ? `<button class="link" data-home="${f.id}" title="Save this course's notes in this folder">Make home</button>` : ''}<button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder(s) where you keep this course\'s slides, readings and e-class files. Sub-folders are included.</p>'}
+      <p class="hint" id="notesWhere">${notesLocationHint()}</p>
+      ${moveCandidates().length ? `<div class="row"><button id="moveOldBtn">📦 Move ${moveCandidates().length} older note${moveCandidates().length > 1 ? 's' : ''} from Class Notes into ${esc(folders[0].name)}/Notes</button></div>` : ''}
       ${folders.length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
     </div>
     <div class="box">
@@ -827,6 +829,17 @@ function renderSources() {
     </div>`;
 
   $('#addFolderBtn').onclick = folderPicker;
+  $$('[data-home]', v).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const f = S.course.driveFolders.find((x) => x.id === b.dataset.home);
+        S.course.driveFolders = [f, ...S.course.driveFolders.filter((x) => x !== f)];
+        await store.put('courses', S.course);
+        renderSources();
+      }),
+  );
+  const moveBtn = $('#moveOldBtn');
+  if (moveBtn) moveBtn.onclick = moveOldNotes;
   $$('[data-unlink]', v).forEach(
     (b) =>
       (b.onclick = async () => {
@@ -982,9 +995,16 @@ async function syncDrive() {
     setProg(0, 0, 'Listing files…');
     const existing = await store.byCourse('sources', course.id);
     const byDrive = new Map(existing.filter((s) => s.driveId).map((s) => [s.driveId, s]));
+    // Never import this app's own saved notes back as sources (they are also skipped by folder in listFolderFiles).
+    const noteDocs = new Set((await store.all('notes')).map((n) => n.driveFileId).filter(Boolean));
     const files = [];
+    const seenIds = new Set();
     for (const folder of course.driveFolders) {
-      for (const f of await drive.listFolderFiles(folder.id)) files.push({ ...f, folderId: folder.id, path: `${folder.name}/${f.path}` });
+      for (const f of await drive.listFolderFiles(folder.id)) {
+        if (noteDocs.has(f.id) || seenIds.has(f.id)) continue; // also de-duplicate files reachable from two linked folders
+        seenIds.add(f.id);
+        files.push({ ...f, folderId: folder.id, path: `${folder.name}/${f.path}` });
+      }
     }
     const todo = files.filter((f) => byDrive.get(f.id)?.modifiedTime !== f.modifiedTime);
     let done = 0;
@@ -1053,6 +1073,7 @@ async function folderPicker() {
   const crumbs = [{ id: 'root', name: 'My Drive' }];
   openModal(`<h2>Link a Google Drive folder <button class="icon-btn" data-close>✕</button></h2>
     <div class="row"><input type="search" id="folderSearch" placeholder="Search folders by name, or paste a folder link" style="flex:1" /><button id="folderGo">Search</button></div>
+    <div class="row"><button class="primary" id="gPickBtn" title="Google's own picker shares the folder with this app, so it can save your notes in its Notes/ sub-folder">Pick with Google (recommended)</button><span class="muted">or browse below (read-only: notes will go to Class Notes/)</span></div>
     <div class="row"><button class="link" data-root="root">My Drive</button> · <button class="link" data-root="shared">Shared with me</button></div>
     <div class="crumbs" id="crumbs"></div>
     <div class="folder-list" id="folderList"><div class="muted">Loading…</div></div>
@@ -1111,16 +1132,88 @@ async function folderPicker() {
     load();
   }));
   $('#linkHere').onclick = () => linkFolder(crumbs[crumbs.length - 1]);
+  $('#gPickBtn').onclick = async () => {
+    if (!drive.pickerConfigured()) return toast('To use the Google picker, add your Google Cloud project number in ⚙️ Settings → Google Drive (README → "Google Drive setup", step 6).', { error: true, ms: 8000 });
+    closeModal(); // the picker can't draw over an open dialog
+    try {
+      const f = await drive.pickFolder();
+      if (f) linkFolder(f, { picked: true });
+    } catch (e) {
+      toast(e.message, { error: true, ms: 7000 });
+    }
+  };
   load();
 }
 
-async function linkFolder(f) {
+async function linkFolder(f, { picked = false } = {}) {
   S.course.driveFolders ||= [];
-  if (!S.course.driveFolders.some((x) => x.id === f.id)) S.course.driveFolders.push({ id: f.id, name: f.name });
+  const existing = S.course.driveFolders.find((x) => x.id === f.id);
+  if (existing) {
+    // Re-linking (e.g. with the Google picker) clears an earlier "can't write here".
+    if (picked) Object.assign(existing, { picked: true, writeBlocked: false });
+  } else S.course.driveFolders.push({ id: f.id, name: f.name, picked });
   await store.put('courses', S.course);
   closeModal();
   renderSources();
   syncDrive();
+}
+
+// ---------- Where notes live in Drive ----------
+// A course's first linked folder is its "home": notes go in <home>/Notes/.
+// Without a home folder (or if the app may not write there) they go in Class Notes/<Course>/.
+
+const homeFolder = (course = S.course) => course?.driveFolders?.[0] || null;
+
+/** "Fall 2026" etc. from today's date, for the hint about Georgetown Courses – <Term>/. */
+function guessTerm(d = new Date()) {
+  const m = d.getMonth();
+  return `${m <= 4 ? 'Spring' : m <= 6 ? 'Summer' : 'Fall'} ${d.getFullYear()}`;
+}
+
+function notesLocationHint() {
+  const home = homeFolder();
+  const fallback = `Class Notes/${esc(S.course.name || 'General')}/`;
+  if (!home) return `📝 Notes saved to Drive go to <b>${fallback}</b>. Link this course's folder in <b>Georgetown Courses – ${guessTerm()}/</b> to save them there instead.`;
+  if (home.writeBlocked) return `⚠️ This app can't write to “${esc(home.name)}”, so new notes go to <b>${fallback}</b>. Click <b>＋ Link folder → Pick with Google</b> and choose it again to fix this.`;
+  return `📝 New notes saved to Drive go to <b>${esc(home.name)}/Notes/</b>.`;
+}
+
+/** Notes of this course saved earlier under Class Notes/ (before the course had a usable home folder). */
+function moveCandidates() {
+  const home = homeFolder();
+  if (!home || home.writeBlocked) return [];
+  return (S.notes || []).filter((n) => n.driveFileId && n.driveLocation !== 'course');
+}
+
+async function moveOldNotes() {
+  const home = homeFolder();
+  const todo = moveCandidates();
+  if (!todo.length || !confirm(`Move ${todo.length} note${todo.length > 1 ? 's' : ''} from Class Notes/${S.course.name}/ into ${home.name}/Notes/?\n\nOnly the Google Docs this app created are moved. The Class Notes folders are left in place.`)) return;
+  try {
+    if (!drive.isConnected()) await drive.connect();
+  } catch (e) {
+    return toast(e.message, { error: true, ms: 7000 });
+  }
+  let moved = 0;
+  let gone = 0;
+  for (const n of todo) {
+    try {
+      const r = await drive.moveNoteToCourse(n.driveFileId, home.id);
+      if (r.gone) {
+        Object.assign(n, { driveFileId: null, driveLink: null, driveLocation: null });
+        gone++;
+      } else {
+        Object.assign(n, { driveLocation: 'course', driveLink: r.webViewLink || n.driveLink });
+        moved++;
+      }
+    } catch (e) {
+      toast(drive.isAccessError(e) ? `Couldn't move notes into “${home.name}”: re-link it with ＋ Link folder → Pick with Google. (${e.message})` : e.message, { error: true, ms: 9000 });
+      break;
+    }
+    await store.put('notes', n);
+  }
+  if (moved || gone) toast(`Moved ${moved} note${moved === 1 ? '' : 's'} into ${home.name}/Notes${gone ? ` (${gone} no longer existed in Drive)` : ''}.`, { ms: 6000 });
+  renderSources();
 }
 
 async function saveToDrive({ quiet = false } = {}) {
@@ -1132,18 +1225,36 @@ async function saveToDrive({ quiet = false } = {}) {
       await drive.connect();
     }
     await saveNow();
-    const args = { title: `${n.date || ''} ${n.title}`.trim(), markdown: n.content, courseName: S.course.name, fileId: n.driveFileId };
+    const course = S.course;
+    const home = homeFolder(course);
+    const args = {
+      title: `${n.date || ''} ${n.title}`.trim(),
+      markdown: n.content,
+      courseName: course.name,
+      fileId: n.driveFileId,
+      homeFolderId: home && !home.writeBlocked ? home.id : null,
+    };
     let r;
     try {
       r = await drive.saveNoteToDrive(args);
     } catch (e) {
-      if (!args.fileId || !/not found|404/i.test(e.message)) throw e;
+      if (!args.fileId || e.status !== 404) throw e;
       r = await drive.saveNoteToDrive({ ...args, fileId: null }); // the Drive copy was deleted: create a new one
     }
     n.driveFileId = r.id;
     n.driveLink = r.webViewLink;
+    if (r.location) n.driveLocation = r.location;
     await persistNote();
-    if (!quiet) toast('Saved to Google Drive → Class Notes/' + S.course.name);
+    if (r.accessError && home) {
+      home.writeBlocked = true; // don't keep retrying; re-linking with the Google picker clears this
+      await store.put('courses', course);
+    }
+    if (S.course === course) renderSources();
+    if (quiet) return;
+    if (!r.location) toast('Saved to Google Drive (updated)');
+    else if (r.location === 'course') toast(`Saved to Google Drive → ${home.name}/Notes`);
+    else if (r.accessError) toast(`Saved to Class Notes/${course.name}. This app can't write to “${home.name}” yet: in 📚 Sources, click ＋ Link folder → Pick with Google and choose it again.`, { ms: 9000 });
+    else toast(`Saved to Class Notes/${course.name}. Tip: link this course's folder in Georgetown Courses – ${guessTerm()}/ (📚 Sources) to keep notes with the class.`, { ms: 8000 });
   } catch (e) {
     if (!quiet) toast(e.message, { error: true, ms: 6000 });
     else console.warn('Drive autosave failed', e);
@@ -1199,6 +1310,10 @@ function settingsDialog() {
       <fieldset><legend>Google Drive</legend>
         <label>OAuth Client ID <small>One-time setup, about 5 minutes. See README → "Google Drive setup". This page's address must be listed as an authorized JavaScript origin: <code>${esc(location.origin)}</code></small>
           <input type="text" name="googleClientId" value="${esc(s.googleClientId)}" placeholder="1234-abc.apps.googleusercontent.com" /></label>
+        <label>Cloud project number <small>Turns on Google's folder picker, which lets the app save notes into a course folder's Notes/. Find it on the Google Cloud console dashboard.</small>
+          <input type="text" name="googleProjectNumber" value="${esc(s.googleProjectNumber)}" placeholder="123456789012" inputmode="numeric" /></label>
+        <label>Picker API key <small>Optional. A browser API key restricted to the Google Picker API and this site.</small>
+          <input type="password" name="googleApiKey" value="${esc(s.googleApiKey)}" placeholder="AIza…" autocomplete="off" /></label>
         <label class="check"><input type="checkbox" name="driveAutoSave" ${s.driveAutoSave ? 'checked' : ''} /> Keep notes I've saved to Drive updated automatically (every minute while I type)</label>
         <div class="row"><button type="button" id="driveConnectBtn">${drive.isConnected() ? '✓ Connected' : 'Connect Google Drive'}</button></div>
       </fieldset>
@@ -1227,6 +1342,8 @@ function settingsDialog() {
       fullContextChars: Number(f.get('fullContextChars')) || 0,
       transcriptMinutes: Number(f.get('transcriptMinutes')) || 10,
       googleClientId: f.get('googleClientId').trim(),
+      googleProjectNumber: f.get('googleProjectNumber').trim(),
+      googleApiKey: f.get('googleApiKey').trim(),
       driveAutoSave: f.get('driveAutoSave') === 'on',
       theme: f.get('theme'),
       editorFont: f.get('editorFont'),

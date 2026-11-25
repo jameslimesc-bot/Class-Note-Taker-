@@ -5,6 +5,8 @@ export const DEFAULTS = {
   anthropicKey: '',
   model: 'claude-opus-5-5',
   googleClientId: '',
+  googleProjectNumber: '', // enables Google's folder picker, which lets the app save notes into a course folder
+  googleApiKey: '', // optional browser API key for the picker
   answerStyle: 'quick', // quick | deep
   fullContextChars: 400000, // send every source when the course is smaller than this
   theme: 'auto', // auto | light | dark

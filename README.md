@@ -27,7 +27,7 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 
 **Quality of life**
 - Autosave on every keystroke, version history (⋯ → Restore earlier version), full-text search across lectures, focus mode (**Ctrl \\**), dark mode, adjustable font, resizable panel.
-- Save a lecture to Google Drive as a Google Doc (`Class Notes/<Course>/`), with optional auto-update. Also: download Markdown, print to PDF, export or import a full backup.
+- Save a lecture to Google Drive as a Google Doc in the course's own folder (`<Course folder>/Notes/`), with optional auto-update. See [Where notes are saved in Drive](#where-notes-are-saved-in-drive). Also: download Markdown, print to PDF, export or import a full backup.
 - Press **Ctrl /** in the app to see every shortcut.
 
 ---
@@ -73,8 +73,32 @@ Google requires every app that reads your Drive to have its own OAuth "client ID
    - Create it, then copy the **Client ID** (`…apps.googleusercontent.com`).
 5. In the app, open **⚙️ Settings → Google Drive**, paste the Client ID, then click **Connect Google Drive**.
    Google will warn that the app is unverified. That's expected for a personal app: click **Continue**.
+6. **Turn on the Google folder picker** (needed to save notes inside your course folders):
+   - **APIs & Services → Library**: search **Google Picker API** and click **Enable**.
+   - Copy your **project number** from the Cloud console dashboard (*Project info* card) into **⚙️ Settings → Google Drive → Cloud project number**.
+   - Optional but recommended by Google: **Credentials → Create credentials → API key**, restrict it to the *Google Picker API* and to your site (HTTP referrers, e.g. `https://<your-username>.github.io/*`), and paste it into **Picker API key**.
 
-Then in each course, open **📚 Sources → ＋ Link folder**, pick the course folder (or paste its Drive link), and it syncs. Click **⟳ Sync now** when new files appear.
+Then in each course, open **📚 Sources → ＋ Link folder → Pick with Google** and choose the course's folder (for example `Georgetown Courses – Fall 2026/Economics of Development (GHDP 5001)`). It syncs as a source. Click **⟳ Sync now** when new files appear. You can also browse, search or paste a folder link in that dialog; that works for sources but usually not for saving notes (see below).
+
+### Where notes are saved in Drive
+
+Each class has one folder in Drive, shared with the Canvas/Plaud sync:
+
+```
+My Drive/
+└── Georgetown Courses – Fall 2026/
+    └── Economics of Development (GHDP 5001)/   ← the course's linked folder (🏠 home)
+        ├── 00 Course Overview, 01 Syllabus, Readings/, Recordings/ …   ← Canvas/Plaud sync
+        └── Notes/                              ← this app's lecture notes
+            └── 2026-11-25 Lecture 12           ← Google Doc, "<date> <title>"
+```
+
+- A course's **first linked folder is its home** (marked 🏠 in Sources; use **Make home** to pick another). Saving a lecture creates or reuses a `Notes` sub-folder there (matching ignores case and punctuation) and saves the lecture as a Google Doc named `<date> <title>`. Saving again updates the same Doc.
+- **No linked folder?** Notes go to `Class Notes/<Course>/` in My Drive, as before. The Sources tab shows a hint to link the course's folder in `Georgetown Courses – <Term>/`.
+- **"Can't write to this folder"?** The app only asks for `drive.readonly` + `drive.file`, so it can only create things inside folders you have shared with it through **Pick with Google**. A folder linked by browsing, searching or pasting a link is read-only for the app. If saving there is refused, the note goes to `Class Notes/<Course>/` and the Sources tab tells you to re-link the folder with **Pick with Google**. Re-linking clears the warning.
+- The app never imports its own notes as sources: the `Notes/` folder in a linked folder and every Doc the app saved are skipped during sync.
+- **Older notes** saved under `Class Notes/` stay there. Once a course has a home folder, the Sources tab offers **📦 Move older notes … into <home>/Notes**. It moves only the Docs this app created, and only when you click it. The empty `Class Notes` folders are left for you to delete.
+- Everything the app creates in Drive carries a private tag (`appProperties.cnt=1`). The app only edits files it created and never renames or deletes your folders.
 
 **Supported files:** PDF, Google Docs, Google Slides, Google Sheets (first sheet), Word (.docx), PowerPoint (.pptx, including speaker notes), text, Markdown, CSV and HTML. Scanned PDFs without a text layer show ⚠️ "no text". Run them through OCR first (Drive: right-click → Open with Google Docs).
 
@@ -94,7 +118,7 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 - Notes, sources, transcripts and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive.
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.
-- Google access is read-only for your files. The app can write only the note files it creates itself.
+- Google access is read-only for your files. The app can write only the note files and folders it creates itself, and only inside folders you chose with **Pick with Google** (or its own `Class Notes/` folder).
 
 ## Development
 - `npm run dev` / `npm run build` / `npm run preview`. Vite + vanilla JS, no framework.
