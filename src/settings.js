@@ -20,6 +20,18 @@ export const DEFAULTS = {
   viewMode: 'edit', // edit | split | preview
   rightTab: 'ask',
   focusMode: false,
+  aiMode: 'open', // default for new courses: closed (course material only) | open (plus general knowledge)
+  webSearch: false, // in Open mode, also let the assistant search the web
+  recordAudio: true, // record lecture audio alongside the live transcript
+  liveSummaryMinutes: 5, // live AI summary cadence while the transcript runs (0 = manual only)
+  liveSummaryAuto: true,
+  penOnly: false, // drawing: only a stylus draws; fingers scroll (palm rejection)
+  inkTool: 'pen',
+  inkColor: '#1b1d24',
+  inkHlColor: '#facc15',
+  inkWidth: 3,
+  pomodoroWork: 25,
+  pomodoroBreak: 5,
 };
 
 let cache;

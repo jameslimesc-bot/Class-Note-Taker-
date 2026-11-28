@@ -1,6 +1,6 @@
 # Class Notes 📓
 
-A personal note-taker built for **taking notes in a live class**. It comes with an assistant that knows your course material, so you can ask questions without falling behind.
+An all-in-one note-taker built for **students in a live class**: typed notes, handwriting and drawing, lecture recording with a live transcript, live AI summaries, and study tools. Its assistant knows your course material from Google Drive, so you can ask questions without falling behind.
 
 You link the Google Drive folder that holds a course's slides, readings and e-class files. Then, while you type notes, you can ask questions and get short answers drawn from *your* sources, with clickable citations down to the page or slide. The app can also transcribe the lecturer, catch you up when you zone out, and turn your notes into summaries, quizzes and flashcards after class.
 
@@ -10,6 +10,16 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 
 ## What it does
 
+**Two ways to write**
+- **✏️ Draw view (freehand).** Handwrite and sketch with a stylus, mouse or finger: pen with pressure, highlighter, stroke eraser, 6 colors, lined / grid / dotted / blank paper, undo and redo. **Paste or drop a slide screenshot or photo** of the whiteboard and annotate on top of it. **Pen-only mode** (✍️) ignores your palm so only the stylus draws. The page grows as you write.
+- **✨ To text** turns your handwriting into typed Markdown notes (math becomes LaTeX). The assistant also reads your sketch page when you summarize, quiz yourself or make flashcards, and when you ask a question from the Draw view.
+- **Typed notes** with the fast Markdown editor below, and lecture templates per course (Cornell, outline, lab, problem class, reading).
+
+**📕 Closed or 🌐 Open assistant (your choice, per course)**
+- **Closed** answers only from your course sources, your notes, sketch and transcript. If your material doesn't cover something, it says so instead of guessing. Good for exam prep and courses with their own notation.
+- **Open** uses your course material first, then adds general knowledge, clearly labelled. Optionally (Settings) it can also **search the web**, with 🌐 citations to the pages it used.
+- Switch with the toggle in the Ask panel or **Ctrl Alt O**. The choice applies to answers, review tools, live summaries and the Study hub.
+
 **While you take notes (live class)**
 - **Fast Markdown editor.** Bullets and numbered lists continue on Enter. Tab indents. Smart symbols turn `->` into →, `!=` into ≠, `>=` into ≥. Math works with `$…$`. Write / Split / Read views.
 - **Class timer and timestamps.** Press **▶ Start class**, then **Ctrl ;** stamps `[12:34]` into your notes.
@@ -17,7 +27,9 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **Ask without leaving your notes.** **Ctrl K** jumps to the Ask box and brings any selected text along. **Esc** jumps back. **Ctrl E** explains the line you're on while your cursor stays in your notes.
 - **Answers grounded in your course.** Answers use your course sources and cite them with numbered chips. Click a chip to see the exact quote, the page or slide, and open the source. If your sources don't cover something, the assistant says so before answering from general knowledge.
 - **Quick or Deep answers.** Quick (the default in class) gives a 1–2 sentence answer plus a few bullets. Deep is for studying. Toggle with **Ctrl Shift D**.
-- **Live transcript** (Chrome or Edge). The assistant hears the last few minutes of the lecture, so "what did she just say?" works. **Ctrl Shift U** gives a ⏪ *Catch me up* summary of the last few minutes. Click any transcript line to add it to your notes.
+- **🎙️ Record + live transcript.** One button records the lecture audio (saved on your device) and transcribes it live (Chrome or Edge; other browsers record only). The assistant hears the last few minutes, so "what did she just say?" works. **Ctrl Shift U** gives a ⏪ *Catch me up* summary.
+- **Replay any moment.** Click a transcript line's time, or a `[12:34]` timestamp in the Read view, to play the recording from there (**Ctrl Alt P** plays the timestamp on your current line). Playback at 1–2×, download the audio.
+- **✨ Live summaries.** Every few minutes while you record (or when you press *Summarize now*), the Live tab adds a short summary of what was just covered, the **key terms** (one click → flashcard), **points missing from your notes** (one click → added), and a question worth asking.
 - **"Today's material."** Star the sources for the current lecture (today's slides, the reading). They get priority in answers.
 - Insert any answer into your notes as a quote block with its citations.
 
@@ -25,7 +37,16 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - Summarize lecture · **What did I miss?** (compares your notes with today's material and the transcript) · Explain my ❓ questions · Quiz me (answers hidden until you click) · Clean up my notes (reorganizes them; one click to replace, with undo).
 - **Flashcards.** Make them from a lecture with AI, or from your own `term :: definition` lines. Review with spaced repetition (keys 1–4), or cram.
 
+**🎓 Study hub (across lectures)**
+- Pick any set of lectures, then: **Study guide**, **Connect the lectures** (concept outline and big questions), **One-page cheat sheet**, **My weak spots** (from flashcards you keep forgetting and test questions you missed), and a day-by-day **Study plan** to your exam date with checkboxes.
+- **🧪 Practice test**: interactive multiple choice, scored instantly with explanations. Results are remembered per topic and feed *My weak spots*; missed questions become flashcards in one click.
+- **🗣️ Teach it back** (Feynman technique): explain a concept in your own words and get a score, what's missing, misconceptions and a model answer.
+- **✍️ Ask across lectures** for anything that spans the course.
+
 **Quality of life**
+- **📌 Deadlines & to-dos**: every 📌 line and unchecked `- [ ]` box from all lectures in one list, with dates detected automatically ("due Mar 14", "by Friday", "5/3"), overdue / this-week badges, and 📅 *Add to Google Calendar*.
+- **🍅 Focus timer** (Pomodoro, adjustable) with a chime and notification.
+- **Installable app (PWA)**: install it from the browser (address bar → Install) on a laptop, tablet or phone; it opens offline for reading and writing notes.
 - Autosave on every keystroke, version history (⋯ → Restore earlier version), full-text search across lectures, focus mode (**Ctrl \\**), dark mode, adjustable font, resizable panel.
 - Save a lecture to Google Drive as a Google Doc (`Class Notes/<Course>/`), with optional auto-update. Also: download Markdown, print to PDF, export or import a full backup.
 - Press **Ctrl /** in the app to see every shortcut.
@@ -84,18 +105,29 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 
 ## A good in-class routine
 1. Open the course and click **＋ New lecture** (title it). ⭐ Star today's slides in **Sources**.
-2. **▶ Start class** and **🎙️** (Chrome or Edge, allow the microphone).
-3. Type in short bullets. Hit **Alt Q** on anything confusing, and keep going.
+2. **▶ Start class** and **🎙️** (allow the microphone). Only record where your school and lecturer allow it.
+3. Type in short bullets, or switch to **✏️ Draw** to handwrite and annotate pasted slides. Hit **Alt Q** on anything confusing, and keep going. Glance at **✨ Live** for summaries and missed points.
 4. Need an answer now? Press **Ctrl E** on the line, or **Ctrl K** and type. Click **↳ Insert in notes** if it's worth keeping.
 5. Zoned out? **Ctrl Shift U**.
 6. After class: **Explain my ❓ questions**, then **What did I miss?**, then **🃏 Make flashcards**. Review cards daily from the sidebar.
+7. Before the exam: **🎓 Study hub** → study guide, practice tests, *My weak spots* and a study plan.
 
 ## Privacy
-- Notes, sources, transcripts and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive.
+- Notes, drawings, sources, transcripts, recordings and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive. (The backup file holds everything except audio recordings, which can be large; download those from the 🎙️ Audio tab.)
+- In Open mode with web search on, your question is used to search the web through the Anthropic API.
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.
 - Google access is read-only for your files. The app can write only the note files it creates itself.
 
 ## Development
 - `npm run dev` / `npm run build` / `npm run preview`. Vite + vanilla JS, no framework.
-- `src/main.js`: UI · `src/editor.js`: editor behaviours · `src/ai.js`: Claude requests (citations via search-result blocks, prompt caching, streaming) · `src/drive.js`: Google Drive · `src/extract.js`: file → text · `src/retrieval.js`: BM25 passage search · `src/speech.js`: live transcript · `src/store.js`: IndexedDB.
+- `src/main.js`: UI · `src/ink.js`: freehand drawing · `src/recorder.js`: lecture audio · `src/editor.js`: editor behaviours · `src/ai.js`: Claude requests (citations via search-result blocks, prompt caching, streaming) · `src/drive.js`: Google Drive · `src/extract.js`: file → text · `src/retrieval.js`: BM25 passage search · `src/speech.js`: live transcript · `src/store.js`: IndexedDB.
+
+## Ideas for later
+Things that would fit well next, roughly in order of usefulness:
+- **Sync across devices** through Google Drive (a backup file the app reads and writes automatically), so notes from your laptop show up on your tablet.
+- **Higher-quality transcripts after class**: send the recording to a speech-to-text service for a cleaner, speaker-labelled transcript than the browser's live one.
+- **Annotate PDF slides directly**: open a Drive PDF page by page in Draw view instead of pasting screenshots.
+- **Shared course notebooks** with classmates (merge notes, compare what each person caught).
+- **Calendar import**: pull your timetable from Google Calendar so the right course and lecture open automatically when class starts.
+- **Equation and diagram tools** in Draw view (shape recognition, straight lines, LaTeX stamps).

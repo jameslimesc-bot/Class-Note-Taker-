@@ -5,7 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Class Notes</title>
     <meta name="theme-color" content="#4f46e5" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📓</text></svg>" />
+    <meta name="description" content="All-in-one class notes: typed and handwritten notes, lecture recording, live transcript, AI summaries grounded in your Google Drive course material, and study tools." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
   </head>
   <body>
     <div id="app" class="app">
@@ -20,7 +24,14 @@
         <input id="noteSearch" type="search" placeholder="Search notes… (Ctrl+Shift+F)" />
         <ul id="noteList" class="note-list"></ul>
         <div class="side-foot">
+          <button id="studyBtn" class="ghost wide">🎓 Study hub</button>
           <button id="cardsBtn" class="ghost wide">🃏 Flashcards <span id="dueCount" class="pill"></span></button>
+          <button id="deadlinesBtn" class="ghost wide">📌 Deadlines &amp; to-dos <span id="todoCount" class="pill"></span></button>
+          <div class="pomo" id="pomo">
+            <button id="pomoBtn" class="ghost" title="Focus timer (Pomodoro)">🍅 <span id="pomoTime">25:00</span></button>
+            <span id="pomoPhase" class="muted"></span>
+            <button id="pomoReset" class="icon-btn" title="Reset timer" hidden>↺</button>
+          </div>
           <button id="settingsBtn" class="ghost wide">⚙️ Settings</button>
           <button id="helpBtn" class="ghost wide">⌨️ Shortcuts <kbd>Ctrl /</kbd></button>
         </div>
@@ -36,12 +47,13 @@
           <div class="class-controls">
             <button id="classBtn" class="class-btn" title="Start/pause the class timer (Ctrl+Alt+S)">▶ Start class</button>
             <span id="timer" class="timer" title="Time since class started">00:00</span>
-            <button id="micBtn" class="icon-btn" title="Live transcript (Ctrl+Alt+M)">🎙️</button>
+            <button id="micBtn" class="icon-btn" title="Record + live transcript (Ctrl+Alt+M)">🎙️</button>
           </div>
           <div class="seg" role="group" aria-label="View">
             <button data-view="edit" title="Write">Write</button>
             <button data-view="split" title="Write + preview">Split</button>
             <button data-view="preview" title="Preview (Ctrl+Shift+P)">Read</button>
+            <button data-view="draw" title="Freehand: handwrite, draw, annotate slides">✏️ Draw</button>
           </div>
           <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)">⤢</button>
           <div class="menu-wrap">
@@ -80,11 +92,38 @@
 Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  mark something confusing
        Ctrl+K  ask the assistant         ·   Ctrl+E  explain the current line   ·   term :: definition  becomes a flashcard"></textarea>
           <div id="preview" class="md preview"></div>
+          <div id="inkWrap" class="ink-wrap">
+            <div class="ink-bar" id="inkBar">
+              <div class="seg" id="inkTools">
+                <button data-tool="pen" title="Pen (P)">✒️</button>
+                <button data-tool="hl" title="Highlighter (H)">🖍️</button>
+                <button data-tool="eraser" title="Eraser (E) — erases whole strokes">🧽</button>
+                <button data-tool="move" title="Move / resize images (V)">✋</button>
+              </div>
+              <div class="swatches" id="inkColors"></div>
+              <input type="range" id="inkWidth" min="1" max="12" step="0.5" title="Pen size" />
+              <span class="sep"></span>
+              <button id="inkUndo" class="icon-btn" title="Undo (Ctrl+Z)">↶</button>
+              <button id="inkRedo" class="icon-btn" title="Redo (Ctrl+Shift+Z)">↷</button>
+              <select id="inkBg" title="Paper"><option value="lined">Lined</option><option value="grid">Grid</option><option value="dots">Dots</option><option value="blank">Blank</option></select>
+              <label class="icon-btn" title="Insert image / slide screenshot to annotate (or paste with Ctrl+V)">🖼️<input type="file" id="inkImage" accept="image/*" hidden /></label>
+              <button id="inkDelImg" class="icon-btn" title="Delete selected image" hidden>🗑️</button>
+              <span class="sep"></span>
+              <button id="inkToText" class="ai" title="Turn your handwriting into typed notes">✨ To text</button>
+              <button id="inkAsk" class="ai" title="Ask the assistant about this page">💬 Ask about page</button>
+              <span class="grow"></span>
+              <button id="inkPenOnly" class="icon-btn" title="Pen-only mode: fingers scroll, only a stylus draws (palm rejection)">✍️</button>
+              <button id="inkExport" class="icon-btn" title="Download as PNG">⬇️</button>
+              <button id="inkClear" class="icon-btn" title="Clear page">🗑️</button>
+            </div>
+            <div class="ink-scroll" id="inkScroll"></div>
+          </div>
         </div>
         <footer class="status">
           <span id="saveState">Saved</span>
           <span id="wordCount"></span>
           <span id="ctxMode" class="muted"></span>
+          <span id="recState" class="rec-state" hidden><span class="dot"></span> REC <span class="meter"><span id="recLevel"></span></span></span>
           <span class="grow"></span>
           <span id="liveCaption" class="live-caption"></span>
         </footer>
@@ -95,7 +134,8 @@ Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  m
       <aside id="panel" class="panel">
         <nav class="tabs" role="tablist">
           <button data-tab="ask" role="tab">💬 Ask</button>
-          <button data-tab="transcript" role="tab">🎙️ Transcript</button>
+          <button data-tab="live" role="tab">✨ Live</button>
+          <button data-tab="transcript" role="tab">🎙️ Audio</button>
           <button data-tab="review" role="tab">🧠 Review</button>
           <button data-tab="sources" role="tab">📚 Sources</button>
         </nav>
@@ -111,6 +151,10 @@ Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  m
               <button type="button" data-q="why">Why?</button>
               <button type="button" data-q="connect">How does it connect?</button>
               <span class="grow"></span>
+              <div class="seg small" id="modeSeg" title="Closed: only your course material. Open: course material + general knowledge.">
+                <button type="button" data-mode="closed">📕 Closed</button>
+                <button type="button" data-mode="open">🌐 Open</button>
+              </div>
               <div class="seg small" id="styleSeg" title="Answer length (Ctrl+Shift+D toggles)">
                 <button type="button" data-style="quick">Quick</button>
                 <button type="button" data-style="deep">Deep</button>
@@ -127,6 +171,17 @@ Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  m
           </form>
         </section>
 
+        <section id="tab-live" class="tab" hidden>
+          <div class="tab-head">
+            <button id="liveNowBtn" class="primary">✨ Summarize now</button>
+            <label class="inline-check" title="While the 🎙️ transcript is on"><input type="checkbox" id="liveAuto" /> auto every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
+            <span class="grow"></span>
+            <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes">↳</button>
+          </div>
+          <p class="hint" id="liveHint">While class runs, the assistant summarizes the lecture every few minutes, pulls out key terms (one click → flashcard) and suggests things missing from your notes. Turn on 🎙️ for the transcript, or press <b>Summarize now</b> to summarize your notes so far.</p>
+          <div id="liveList" class="live-list"></div>
+        </section>
+
         <section id="tab-transcript" class="tab" hidden>
           <div class="tab-head">
             <button id="micBtn2" class="primary">🎙️ Start transcript</button>
@@ -134,6 +189,14 @@ Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  m
             <span class="grow"></span>
             <button id="transcriptCopy" class="icon-btn" title="Copy transcript">📋</button>
             <button id="transcriptClear" class="icon-btn" title="Clear transcript">🗑️</button>
+          </div>
+          <div id="recBox" class="box rec-box" hidden>
+            <h4>🔊 Recordings <span id="recTotal" class="muted"></span></h4>
+            <div id="recList" class="rec-list"></div>
+            <audio id="player" controls preload="metadata"></audio>
+            <div class="row"><span class="muted" style="font-size:12px">Speed</span>
+              <div class="seg small" id="rateSeg"><button data-rate="1">1×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2×</button></div>
+              <span class="grow"></span><button id="recDownload" class="link">⬇️ Download</button></div>
           </div>
           <p class="hint" id="speechHint">Uses your browser's speech recognition (Chrome or Edge) to transcribe the lecturer. The assistant uses the last few minutes to answer "what did they just say?" questions. Click a line to add it to your notes.</p>
           <div id="transcript" class="transcript"></div>

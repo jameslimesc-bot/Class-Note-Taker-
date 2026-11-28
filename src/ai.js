@@ -21,8 +21,9 @@ function systemPrompt(course) {
     '',
     'How to answer:',
     "- Ground factual claims in the course sources, which arrive as search results, and cite them. The sources are the authority for this course: prefer their definitions, notation and terminology over general conventions, and point out when the course's usage differs from the common one.",
-    "- If the sources don't cover the question, say so in one short line and then answer from general knowledge, so the student knows which parts come from their course and which don't.",
+    '- Each request says whether the student chose CLOSED mode (course material only) or OPEN mode (course material first, outside knowledge allowed). Follow that choice exactly.',
     "- A <live_context> block may contain the student's own notes for this lecture and a live speech-recognition transcript of what the lecturer said recently (expect recognition errors). Use it to work out what is being discussed right now and to resolve references such as \"this\" or \"what he just said\". It is context, not a source to cite.",
+    "- An attached image labelled as the student's sketch page is their handwritten notes and drawings for this lecture. Read it like notes (handwriting, diagrams, annotations on pasted slides).",
     '- Teach, do not just tell: when it helps understanding, connect the idea to what came earlier in the course or give a quick intuition or example.',
     '- Write in Markdown. Use LaTeX with $...$ inline and $$...$$ for display math.',
   ]
@@ -36,6 +37,41 @@ const STYLES = {
   deep:
     'Answer style: DEEP. Explain thoroughly for studying: the intuition, the precise definition or statement as the course sources give it, a short worked example where useful, and common mistakes. Use short sections.',
 };
+
+/** The student's closed/open choice, sent with every request (kept out of the system prompt so caching survives a switch). */
+export const AI_MODES = {
+  closed: {
+    label: 'Closed',
+    hint: 'Answers use only your course sources and notes',
+    text: 'MODE: CLOSED (course material only). The student wants answers that stay inside their course. Use only the course sources and the student\'s own notes, sketch and transcript. Do not add facts, examples or claims from general knowledge or the web. If the material does not cover something, say "Your course material doesn\'t cover this." and point to the closest thing it does cover. Rephrasing, simplifying and analogies are fine as long as they add no new facts.',
+  },
+  open: {
+    label: 'Open',
+    hint: 'Course sources first, plus general knowledge',
+    text: 'MODE: OPEN. Ground answers in the course sources first and cite them. You may add general knowledge (and web results, if a search tool is available) where it helps; when you do, make clear in a few words which parts come from outside the course material, and if the sources do not cover the question say so in one short line before answering.',
+  },
+};
+const modeText = (aiMode) => (AI_MODES[aiMode] || AI_MODES.open).text;
+
+function webTool(aiMode) {
+  const s = getSettings();
+  if (aiMode !== 'open' || !s.webSearch) return null;
+  const type = /haiku/.test(s.model) ? 'web_search_20250305' : 'web_search_20260209';
+  return { type, name: 'web_search', max_uses: 3 };
+}
+
+const imageBlock = (dataUrl) => {
+  const m = /^data:(image\/[\w+]+);base64,(.*)$/.exec(dataUrl || '');
+  return m ? { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } } : null;
+};
+
+/** Remove web-search blocks from an earlier answer when this request has no search tool (e.g. after switching to Closed). */
+function withoutWeb(content) {
+  if (!Array.isArray(content)) return content;
+  return content
+    .filter((b) => b.type !== 'server_tool_use' && b.type !== 'web_search_tool_result')
+    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type === 'web_search_result_location') ? { type: 'text', text: b.text } : b));
+}
 
 // ---------- Building the source context ----------
 
@@ -133,6 +169,11 @@ function liveContext({ note, transcript, selection }) {
   return parts.length ? `<live_context>\n${parts.join('\n')}\n</live_context>` : '';
 }
 
+function sketchBlocks(sketch) {
+  const img = imageBlock(sketch);
+  return img ? [block("The student's sketch page for this lecture (handwritten notes / drawings):"), img] : [];
+}
+
 // ---------- Streaming with citations ----------
 
 const MARK = (n) => `⟦${n}⟧`;
@@ -171,39 +212,64 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {})
   const emit = () => onUpdate?.({ text, cites, status });
   emit();
 
-  const run = async (p) => {
+  const cite = (key, make) => {
+    let n = citeKeys.get(key);
+    if (!n) {
+      n = cites.length + 1;
+      citeKeys.set(key, n);
+      cites.push({ n, ...make() });
+    }
+    text += MARK(n);
+    emit();
+  };
+
+  const runOnce = async (p) => {
     const stream = anthropic.beta.messages.stream(p, { signal });
     for await (const ev of stream) {
       if (ev.type === 'content_block_start') {
-        if (ev.content_block.type === 'text') {
-          status = 'writing';
-          emit();
-        } else if (ev.content_block.type === 'thinking') {
-          status = 'thinking';
-          emit();
-        }
+        const t = ev.content_block.type;
+        if (t === 'text') status = 'writing';
+        else if (t === 'thinking') status = 'thinking';
+        else if (t === 'server_tool_use') status = 'searching';
+        else continue;
+        emit();
       } else if (ev.type === 'content_block_delta') {
         if (ev.delta.type === 'text_delta') {
           text += ev.delta.text;
           emit();
         } else if (ev.delta.type === 'citations_delta') {
           const c = ev.delta.citation;
-          if (c.type !== 'search_result_location') continue;
-          const info = sourceMap[c.source] || {};
-          const key = `${info.sourceId || c.source}:${c.start_block_index}-${c.end_block_index}`;
-          let n = citeKeys.get(key);
-          if (!n) {
-            n = cites.length + 1;
-            citeKeys.set(key, n);
-            const labels = (info.labels || []).slice(c.start_block_index, c.end_block_index).filter(Boolean);
-            cites.push({ n, sourceId: info.sourceId, name: info.name || c.title, title: c.title, where: labels.join(', '), quote: c.cited_text });
+          if (c.type === 'search_result_location') {
+            const info = sourceMap[c.source] || {};
+            cite(`${info.sourceId || c.source}:${c.start_block_index}-${c.end_block_index}`, () => ({
+              sourceId: info.sourceId,
+              name: info.name || c.title,
+              title: c.title,
+              where: (info.labels || []).slice(c.start_block_index, c.end_block_index).filter(Boolean).join(', '),
+              quote: c.cited_text,
+            }));
+          } else if (c.type === 'web_search_result_location') {
+            let host = '';
+            try {
+              host = new URL(c.url).hostname.replace(/^www\./, '');
+            } catch {}
+            cite(`web:${c.url}`, () => ({ url: c.url, name: c.title || host, where: `🌐 ${host}`, quote: c.cited_text, web: true }));
           }
-          text += MARK(n);
-          emit();
         }
       }
     }
     return stream.finalMessage();
+  };
+
+  // Server tools (web search) can pause a long turn; continue it a few times.
+  const run = async (p) => {
+    let msg = await runOnce(p);
+    const content = [...msg.content];
+    for (let i = 0; i < 3 && msg.stop_reason === 'pause_turn'; i++) {
+      msg = await runOnce({ ...p, messages: [...p.messages, { role: 'assistant', content: [...content] }] });
+      content.push(...msg.content);
+    }
+    return { ...msg, content };
   };
 
   const msg = await withCompat(params, (p) => {
@@ -235,6 +301,9 @@ async function withCompat(params, fn) {
       const m = e?.message || '';
       if (e?.status === 400 && p.thinking?.block_binding && /block_binding|prefix_mismatch|thinking-binding/i.test(m)) {
         p = { ...p, thinking: { type: 'adaptive' }, betas: p.betas.filter((b) => b !== 'thinking-binding-controls-2026-08-01') };
+      } else if (e?.status === 400 && p.tools?.length && /web_search|tool/i.test(m)) {
+        const { tools, ...rest } = p; // web search not enabled for this account/model: answer without it
+        p = rest;
       } else if (e?.status === 400 && p.fallbacks && /fallback/i.test(m)) {
         const { fallbacks, ...rest } = p;
         p = { ...rest, betas: p.betas.filter((b) => !b.startsWith('server-side-fallback')) };
@@ -259,13 +328,14 @@ function friendlyError(e) {
  * Ask a question in the lecture's chat thread.
  * thread: [{role, api (content sent/received), display}] persisted on the note.
  */
-export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, onUpdate, signal }) {
+export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, onUpdate, signal }) {
   const s = getSettings();
   style = style || s.answerStyle;
   const mode = contextMode(sources);
   const messages = [];
   let sourceMap = {};
   const history = thread.filter((m) => m.api);
+  const web = webTool(aiMode);
 
   // Full mode: every source goes at the very start of the thread (stable bytes → cache hits).
   let full = null;
@@ -281,7 +351,7 @@ export async function ask({ course, sources, note, transcript, thread, question,
       if (i === 0 && full) content = [...full.blocks, ...content.filter((b) => b.type !== 'search_result')];
       messages.push({ role: 'user', content });
       Object.assign(sourceMap, m.sourceMap || {});
-    } else messages.push({ role: 'assistant', content: m.api });
+    } else messages.push({ role: 'assistant', content: web ? m.api : withoutWeb(m.api) });
   });
 
   const turn = [];
@@ -297,7 +367,8 @@ export async function ask({ course, sources, note, transcript, thread, question,
   if (live) turn.push(block(live));
   const focusNames = focusIds.map((id) => sources.find((x) => x.id === id)?.name).filter(Boolean);
   if (focusNames.length) turn.push(block(`Today's lecture material: ${focusNames.join(', ')}.`));
-  turn.push(block(`${STYLES[style] || STYLES.quick}\n\nQuestion: ${question}`));
+  if (sketch) turn.push(...sketchBlocks(sketch));
+  turn.push(block(`${modeText(aiMode)}\n\n${STYLES[style] || STYLES.quick}\n\nQuestion: ${question}`));
 
   const isFirst = history.length === 0;
   const sendContent = isFirst && full ? [...full.blocks, ...turn] : turn;
@@ -306,10 +377,12 @@ export async function ask({ course, sources, note, transcript, thread, question,
   messages.push({ role: 'user', content: [...sendContent.slice(0, -1), last] });
 
   if (!sources.length) {
-    messages[messages.length - 1].content.unshift(block('(No course sources have been added yet, so answer from general knowledge.)'));
+    messages[messages.length - 1].content.unshift(
+      block(aiMode === 'closed' ? '(No course sources have been added yet: rely only on the student\'s notes and transcript.)' : '(No course sources have been added yet, so answer from general knowledge.)'),
+    );
   }
 
-  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000 });
+  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: web ? { tools: [web] } : {} });
   const result = await streamAnswer(params, sourceMap, { onUpdate, signal });
 
   // Store what was sent (without the shared full-source blocks or cache markers) so the thread replays identically.
@@ -366,7 +439,7 @@ export const TOOLS = {
   },
 };
 
-export async function runTool({ tool, course, sources, note, transcript, focusIds = [], onUpdate, signal, extraPrompt }) {
+export async function runTool({ tool, course, sources, note, transcript, focusIds = [], aiMode = 'open', sketch, onUpdate, signal, extraPrompt }) {
   const t = TOOLS[tool];
   const mode = contextMode(sources);
   const citations = !t.noCite;
@@ -378,20 +451,22 @@ export async function runTool({ tool, course, sources, note, transcript, focusId
   if (live) content.push(block(live));
   const focusNames = focusIds.map((id) => sources.find((x) => x.id === id)?.name).filter(Boolean);
   if (focusNames.length) content.push(block(`Today's lecture material: ${focusNames.join(', ')}.`));
-  content.push(block(`${STYLES[t.style]}\n\n${extraPrompt || t.prompt}`));
+  if (sketch) content.push(...sketchBlocks(sketch));
+  content.push(block(`${modeText(aiMode)}\n\n${STYLES[t.style]}\n\n${extraPrompt || t.prompt}`));
   const params = requestParams({ course, messages: [{ role: 'user', content }], effort: t.style === 'deep' ? 'medium' : 'low', maxTokens: 32000 });
   return streamAnswer(params, ctx.map, { onUpdate, signal });
 }
 
 // ---------- Flashcards (structured output) ----------
 
-export async function makeFlashcards({ course, sources, note, focusIds = [], count = 12 }) {
+export async function makeFlashcards({ course, sources, note, focusIds = [], count = 12, sketch }) {
   const query = `${note.title} ${note.content.slice(-4000)}`;
   const mode = contextMode(sources);
   const ctx = mode === 'full' ? fullSourceBlocks(sources, { citations: false }) : retrievedBlocks(sources, query, focusIds, { citations: false, k: 16 });
   const content = [
     ...ctx.blocks,
     block(liveContext({ note }) || '(no notes yet)'),
+    ...sketchBlocks(sketch),
     block(
       `Create up to ${count} high-quality flashcards for this lecture, based mainly on my notes and checked against the course sources. One idea per card; front is a specific question or term, back is a concise answer (1-3 sentences, LaTeX allowed with $...$). Prefer cards that test understanding over trivia. Skip anything already obvious.`,
     ),
@@ -412,23 +487,151 @@ export async function makeFlashcards({ course, sources, note, focusIds = [], cou
     required: ['cards'],
     additionalProperties: false,
   };
-  const params = requestParams({
-    course,
-    messages: [{ role: 'user', content }],
-    effort: 'low',
-    maxTokens: 16000,
-    extra: {},
-  });
-  params.output_config = { effort: 'low', format: { type: 'json_schema', schema } };
+  const out = await structured({ course, content, schema, effort: 'low', what: 'flashcards' });
+  return out.cards || [];
+}
+
+/** One request whose answer must match a JSON schema (structured outputs). */
+async function structured({ course, content, schema, effort = 'low', what = 'the result', signal }) {
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort, maxTokens: 16000 });
+  params.output_config = { effort, format: { type: 'json_schema', schema } };
   const anthropic = client();
-  const msg = await withCompat(params, (p) => anthropic.beta.messages.stream(p).finalMessage());
-  if (msg.stop_reason === 'refusal') throw new Error('The assistant declined to make cards for this note.');
+  const msg = await withCompat(params, (p) => anthropic.beta.messages.stream(p, { signal }).finalMessage());
+  if (msg.stop_reason === 'refusal') throw new Error(`The assistant declined to make ${what}.`);
+  if (msg.stop_reason === 'max_tokens') throw new Error(`The answer for ${what} was too long and got cut off. Try a smaller selection.`);
   const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   try {
-    return JSON.parse(text).cards || [];
+    return JSON.parse(text);
   } catch {
-    throw new Error('Could not read the generated flashcards. Try again.');
+    throw new Error(`Could not read ${what}. Try again.`);
   }
+}
+
+const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
+const str = { type: 'string' };
+const arr = (items) => ({ type: 'array', items });
+
+function sourceContext(sources, query, focusIds, { k = 16 } = {}) {
+  const mode = contextMode(sources);
+  const ctx = mode === 'full' ? fullSourceBlocks(sources, { citations: false }) : retrievedBlocks(sources, query, focusIds, { citations: false, k });
+  if (mode === 'full' && ctx.blocks.length) ctx.blocks[ctx.blocks.length - 1].cache_control = { type: 'ephemeral', ttl: '1h' };
+  return ctx;
+}
+
+// ---------- Live summary (runs every few minutes during class) ----------
+
+/**
+ * Summarize what happened in class since the last update.
+ * Returns { summary: [bullets], terms: [{term, definition}], add_to_notes: [..], question: '' }.
+ */
+export async function liveSummary({ course, sources, note, transcript, sinceAt, previous = [], focusIds = [], aiMode = 'open', signal }) {
+  const fresh = (transcript || []).filter((t) => t.at > (sinceAt || 0));
+  const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')} ${(note?.content || '').slice(-1500)}`;
+  const ctx = sourceContext(sources, query, focusIds, { k: 10 });
+  const content = [...ctx.blocks];
+  const parts = [];
+  if (previous.length) parts.push(`<earlier_summary>\n${previous.slice(-6).map((p) => `[${p.from}–${p.to}] ${p.summary.join(' ')}`).join('\n')}\n</earlier_summary>`);
+  if (fresh.length) parts.push(`<new_transcript>\n${fresh.map((t) => `[${t.clock}] ${t.text}`).join('\n')}\n</new_transcript>`);
+  if (note?.content?.trim()) parts.push(`<my_notes>\n${note.content.slice(-6000)}\n</my_notes>`);
+  content.push(block(parts.join('\n') || '(nothing new yet)'));
+  content.push(
+    block(
+      `${modeText(aiMode)}\n\nYou are writing a LIVE summary while the class is still going. Summarize only what is new since the earlier summary (the new transcript, or new notes if there is no transcript). Keep it skimmable:\n- summary: 2 to 5 short bullets of what was just covered (plain text, $math$ allowed, no leading dashes).\n- terms: key terms or formulas just introduced, each with a one-line definition as the course uses it (0 to 4).\n- add_to_notes: important points from the lecture that are missing from my notes, phrased as ready-to-paste note lines (0 to 3).\n- question: one good question I could ask the lecturer or check later, or an empty string.\nThe transcript comes from speech recognition, so fix obvious recognition errors using the course material.`,
+    ),
+  );
+  const schema = obj({ summary: arr(str), terms: arr(obj({ term: str, definition: str })), add_to_notes: arr(str), question: str });
+  return structured({ course, content, schema, effort: 'low', what: 'the live summary', signal });
+}
+
+// ---------- Study hub (works across many lectures) ----------
+
+function lecturesBlock(notes, budget = 160000) {
+  const per = Math.max(3000, Math.floor(budget / Math.max(1, notes.length)));
+  return notes
+    .map((n) => {
+      const c = n.content || '';
+      const extra = (n.liveSummaries || []).map((x) => x.summary.join(' ')).join(' ');
+      return `<lecture title="${(n.title || 'Untitled').replace(/"/g, "'")}" date="${n.date || ''}">\n${c.length > per ? c.slice(0, per) + '\n…' : c}${extra ? `\n(live summary: ${extra.slice(0, 1500)})` : ''}\n</lecture>`;
+    })
+    .join('\n');
+}
+
+export const STUDY = {
+  guide: {
+    label: '📘 Study guide',
+    prompt:
+      'Synthesize these lectures into one exam study guide. Structure: the big picture in 3 sentences; then each major topic with key ideas, definitions, formulas and worked mini-examples; then how the topics connect; then a checklist of what I must be able to do. Correct my notes where the sources disagree. Cite sources.',
+  },
+  connect: {
+    label: '🔗 Connect the lectures',
+    prompt:
+      'Show how these lectures connect. Build a concept outline (nested bullets) from the most fundamental ideas to the most advanced, and for each link say in one line how one idea builds on or relates to another. Then list 5 "big questions" that tie several lectures together, each with a short answer. Cite sources.',
+  },
+  weak: {
+    label: '🎯 My weak spots',
+    prompt:
+      'Using my flashcard and quiz history, my ❓ questions and my notes, identify my weakest topics. For each (most urgent first): why it is likely weak, a clear re-explanation, one quick self-check question with the answer hidden in <details><summary>Answer</summary>…</details>. Cite sources.',
+  },
+  plan: {
+    label: '📅 Study plan',
+    prompt:
+      'Make me a day-by-day study plan until the exam date (or for the next 7 days if there is none). Prioritize my weak spots and the most important topics, use spaced repetition (revisit topics), mix in practice questions, and keep each day realistic (about 60-90 minutes unless the exam is close). Format as a checklist per day with "- [ ]" items so I can tick them off.',
+  },
+  cheatsheet: {
+    label: '🗒️ One-page cheat sheet',
+    prompt:
+      'Make a dense one-page cheat sheet for these lectures: definitions, formulas (LaTeX), key facts, common pitfalls and a mini-example where it saves time. Use compact headings and bullets, no fluff. Cite sources sparingly (only for formulas and definitions).',
+  },
+};
+
+export async function studyTool({ kind, course, sources, notes, history = '', examDate = '', aiMode = 'open', userText = '', onUpdate, signal }) {
+  const query = notes.map((n) => `${n.title} ${(n.content || '').slice(0, 800)}`).join(' ') + ' ' + userText;
+  const mode = contextMode(sources);
+  const ctx = mode === 'full' ? fullSourceBlocks(sources) : retrievedBlocks(sources, query, [], { k: 36 });
+  if (mode === 'full' && ctx.blocks.length) ctx.blocks[ctx.blocks.length - 1].cache_control = { type: 'ephemeral', ttl: '1h' };
+  const content = [...ctx.blocks, block(`<my_lectures>\n${lecturesBlock(notes)}\n</my_lectures>`)];
+  if (history) content.push(block(`<my_study_history>\n${history}\n</my_study_history>`));
+  const dated = examDate ? `Today is ${new Date().toISOString().slice(0, 10)}. My exam is on ${examDate}.` : `Today is ${new Date().toISOString().slice(0, 10)}.`;
+  let prompt;
+  if (kind === 'teach') {
+    prompt = `Teach-it-back check (Feynman technique). I will explain a concept in my own words. Grade my explanation against the course material: start with a score out of 5, then what I got right, what is missing or vague, any misconceptions (quote my words), a corrected model explanation in 4-6 sentences, and one follow-up question to test deeper understanding. Be encouraging but precise. Cite sources.\n\n<my_explanation>\n${userText}\n</my_explanation>`;
+  } else if (kind === 'custom') {
+    prompt = userText;
+  } else prompt = STUDY[kind].prompt;
+  content.push(block(`${modeText(aiMode)}\n\n${STYLES.deep}\n\n${dated}\n\n${prompt}`));
+  const web = webTool(aiMode);
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'medium', maxTokens: 64000, extra: web ? { tools: [web] } : {} });
+  return streamAnswer(params, ctx.map, { onUpdate, signal });
+}
+
+/** Interactive practice test: multiple choice questions with explanations. */
+export async function practiceTest({ course, sources, notes, count = 10, history = '', difficulty = 'mixed', aiMode = 'open', signal }) {
+  const query = notes.map((n) => `${n.title} ${(n.content || '').slice(0, 1200)}`).join(' ');
+  const ctx = sourceContext(sources, query, [], { k: 30 });
+  const content = [...ctx.blocks, block(`<my_lectures>\n${lecturesBlock(notes, 120000)}\n</my_lectures>`)];
+  if (history) content.push(block(`<my_study_history>\n${history}\n</my_study_history>`));
+  content.push(
+    block(
+      `${modeText(aiMode)}\n\nWrite a ${count}-question multiple-choice practice test on these lectures. Difficulty: ${difficulty}. Cover the topics broadly, weight my weak spots more if a history is given, and test understanding and application rather than trivia. Each question has 4 options with exactly one correct answer (answer = its 0-based index) and plausible distractors based on common misconceptions. explanation: 1-3 sentences on why the answer is right and the most tempting wrong one is wrong. topic: a 1-4 word topic label. LaTeX with $...$ is allowed.`,
+    ),
+  );
+  const schema = obj({ questions: arr(obj({ question: str, options: arr(str), answer: { type: 'integer' }, explanation: str, topic: str })) });
+  const out = await structured({ course, content, schema, effort: 'medium', what: 'the practice test', signal });
+  return (out.questions || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length);
+}
+
+/** Read a handwritten sketch page and turn it into Markdown notes. */
+export async function readHandwriting({ course, image, onUpdate, signal }) {
+  const img = imageBlock(image);
+  if (!img) throw new Error('Nothing drawn yet.');
+  const content = [
+    img,
+    block(
+      'This is my handwritten lecture page. Transcribe it into clean Markdown notes: keep my structure (headings, bullets, arrows as →), write math in LaTeX ($...$), describe diagrams briefly in italics (e.g. *[diagram: supply and demand curves crossing at equilibrium]*), and mark words you cannot read as [?]. Output only the notes.',
+    ),
+  ];
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 16000 });
+  return streamAnswer(params, {}, { onUpdate, signal });
 }
 
 /** Check that the API key works (tiny request). */

@@ -3,8 +3,10 @@ import { store, uid, exportAll, importAll } from './store.js';
 import { getSettings, setSettings, MODELS } from './settings.js';
 import { createEditor } from './editor.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
-import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey } from './ai.js';
+import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES } from './ai.js';
 import { LiveTranscriber, speechSupported } from './speech.js';
+import { AudioRecorder, recordingSupported } from './recorder.js';
+import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
 import { sourceChars } from './retrieval.js';
 import { extractSections, canExtract, textToSections } from './extract.js';
 import * as drive from './drive.js';
@@ -25,6 +27,9 @@ const S = {
   sources: [],
   cards: [],
   transcriber: null,
+  recorder: null,
+  audio: [], // recording segments of the open lecture
+  liveBusy: false,
   abort: null,
   askSelection: '',
   busy: false,
@@ -162,6 +167,12 @@ function courseDialog(course) {
       <label>Course name<input type="text" name="name" required value="${esc(course.name)}" placeholder="e.g. BIO 201 – Cell Biology" /></label>
       <label>About this course <small>Optional. Helps the assistant: lecturer, textbook, what the exam focuses on, your level…</small>
         <textarea name="instructions" rows="4" placeholder="Prof. Rivera. Textbook: Alberts, Molecular Biology of the Cell. Exams are mostly conceptual. I'm a second-year student.">${esc(course.instructions || '')}</textarea></label>
+      <label>Assistant mode for this course <small>Closed: answers only from your course material and notes (good for exams and strict courses). Open: course material first, plus general knowledge${getSettings().webSearch ? ' and web search' : ''}. You can switch any time in the Ask panel.</small>
+        <select name="aiMode">${Object.entries(AI_MODES).map(([k, m]) => `<option value="${k}" ${(course.aiMode || getSettings().aiMode) === k ? 'selected' : ''}>${m.label} – ${m.hint}</option>`).join('')}</select></label>
+      <div class="row">
+        <label style="flex:1">Template for new lectures<select name="template">${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}" ${(course.template || 'blank') === k ? 'selected' : ''}>${t.label}</option>`).join('')}</select></label>
+        <label style="flex:1">Exam date <small>(optional, for the study plan)</small><input type="date" name="examDate" value="${esc(course.examDate || '')}" /></label>
+      </div>
       <div class="modal-foot">
         ${isNew ? '' : '<button type="button" class="danger" id="delCourse">Delete course</button><span class="grow"></span>'}
         <button type="button" data-close>Cancel</button>
@@ -173,6 +184,9 @@ function courseDialog(course) {
     const f = new FormData(e.target);
     course.name = f.get('name').trim();
     course.instructions = f.get('instructions').trim();
+    course.aiMode = f.get('aiMode');
+    course.template = f.get('template');
+    course.examDate = f.get('examDate');
     await store.put('courses', course);
     closeModal();
     await loadCourses();
@@ -183,13 +197,14 @@ function courseDialog(course) {
     } else {
       S.course = course;
       renderCourses();
+      renderMode();
     }
   };
   const del = $('#delCourse');
   if (del)
     del.onclick = async () => {
       if (!confirm(`Delete "${course.name}" with all its lectures, sources and flashcards? This cannot be undone.\n\nTip: Settings → Export backup first.`)) return;
-      for (const kind of ['notes', 'sources', 'cards']) for (const x of await store.byCourse(kind, course.id)) await store.del(kind, x.id);
+      for (const kind of ['notes', 'sources', 'cards', 'audio']) for (const x of await store.byCourse(kind, course.id)) await store.del(kind, x.id);
       await store.del('courses', course.id);
       closeModal();
       S.note = null;
@@ -224,12 +239,13 @@ function renderNoteList() {
     const confused = (n.content.match(/❓/g) || []).length;
     const li = h(`<li class="${S.note?.id === n.id ? 'active' : ''}" data-id="${n.id}">
       <span class="t">${esc(n.title || 'Untitled lecture')}</span>
-      <span class="d"><span>${esc(n.date || '')}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}</span>
+      <span class="d"><span>${esc(n.date || '')}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}</span>
       ${snip ? `<span class="snip">${snip}</span>` : ''}
     </li>`);
     li.onclick = () => openNote(n.id);
     list.appendChild(li);
   }
+  renderTodoCount();
 }
 
 async function newNote() {
@@ -241,7 +257,7 @@ async function newNote() {
     courseId: S.course.id,
     title: `Lecture ${count}`,
     date: today(),
-    content: '',
+    content: TEMPLATES[S.course.template || 'blank']?.text || '',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     classElapsed: 0,
@@ -251,6 +267,8 @@ async function newNote() {
     focusIds: [],
     reviews: {},
     history: [],
+    liveSummaries: [],
+    ink: null,
   };
   await store.put('notes', note);
   S.notes.unshift(note);
@@ -261,6 +279,7 @@ async function newNote() {
 }
 
 async function openNote(id) {
+  if (inkDirty) inkSave.flush();
   if (S.note && S.note.id !== id) await saveNow();
   stopMic();
   const n = S.notes.find((x) => x.id === id);
@@ -271,6 +290,7 @@ async function openNote(id) {
   n.focusIds ||= [];
   n.reviews ||= {};
   n.history ||= [];
+  n.liveSummaries ||= [];
   // A class left "running" from a previous session is paused at the last save.
   if (n.classResumedAt) {
     n.classElapsed += Math.max(0, (n.updatedAt || Date.now()) - n.classResumedAt);
@@ -288,8 +308,16 @@ async function openNote(id) {
   renderSources();
   renderTimer();
   updateCounts();
+  renderMode();
+  renderLive();
+  ink.load(n.ink ? structuredClone(n.ink) : null);
+  renderInkBar();
+  sketchCache = { key: null, url: null };
+  S.audio = [];
+  renderRecordings();
+  loadAudio(n);
   if (window.innerWidth < 1100) els.app.classList.remove('show-sidebar');
-  if (getSettings().viewMode !== 'preview') els.editor.focus();
+  if (!['preview', 'draw'].includes(getSettings().viewMode)) els.editor.focus();
 }
 
 const scheduleSave = debounce(() => saveNow(), 500);
@@ -338,6 +366,7 @@ function renderPreviewSoon() {
 }
 function renderPreview() {
   els.preview.innerHTML = renderMarkdown(els.editor.value || '*Nothing here yet.*');
+  if (S.audio.length) linkTimestamps(els.preview);
   // Make checkboxes in the preview toggle the source text.
   $$('input[type=checkbox]', els.preview).forEach((cb, i) => {
     cb.disabled = false;
@@ -356,6 +385,11 @@ function setView(mode) {
   setSettings({ viewMode: mode });
   els.editorWrap.className = `editor-wrap ${mode}`;
   $$('.note-head .seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
+  $('#toolbar').hidden = mode === 'draw';
+  if (mode === 'draw') {
+    ink.layout();
+    return;
+  }
   if (mode !== 'edit') renderPreview();
   if (mode !== 'preview') els.editor.focus();
 }
@@ -407,11 +441,23 @@ setInterval(() => S.note?.classResumedAt && renderTimer(), 1000);
 
 // ---------- Live transcript ----------
 
+function micOn() {
+  return !!(S.transcriber || S.recorder);
+}
+
 function toggleMic() {
-  if (S.transcriber) return stopMic();
-  if (!speechSupported) return toast('Live transcription needs Chrome or Edge (desktop).', { error: true });
+  if (micOn()) return stopMic();
+  const record = getSettings().recordAudio && recordingSupported;
+  if (!speechSupported && !record) return toast('Live transcription needs Chrome or Edge, and recording is turned off or not supported in this browser.', { error: true, ms: 5000 });
   if (!S.note.classResumedAt) toggleClass(true);
   const note = S.note;
+  if (record) startRecorder(note);
+  else if (!speechSupported) return;
+  if (!speechSupported) {
+    toast('Recording audio. (Live transcript needs Chrome or Edge.)');
+    renderMicState(true);
+    return;
+  }
   S.transcriber = new LiveTranscriber({
     lang: getSettings().speechLang,
     onFinal: (text) => {
@@ -445,9 +491,10 @@ function toggleMic() {
   }
 }
 function stopMic() {
-  if (!S.transcriber) return;
-  S.transcriber.stop();
+  if (!micOn()) return;
+  S.transcriber?.stop();
   S.transcriber = null;
+  stopRecorder();
   renderMicState(false);
   $('#interim').textContent = '';
   $('#liveCaption').textContent = '';
@@ -455,15 +502,19 @@ function stopMic() {
 function renderMicState(on) {
   $('#micBtn').classList.toggle('on', on);
   $('#micBtn2').classList.toggle('on', on);
-  $('#micBtn2').textContent = on ? '⏹ Stop transcript' : '🎙️ Start transcript';
+  $('#micBtn2').textContent = on ? '⏹ Stop' : speechSupported ? '🎙️ Record + transcribe' : '🎙️ Record';
 }
 
 function appendTranscriptLine(t) {
   const box = $('#transcript');
   box.querySelector('p.muted')?.remove();
   const nearBottom = box.parentElement.scrollHeight - box.parentElement.scrollTop - box.parentElement.clientHeight < 80;
-  const line = h(`<div class="line" title="Click to add to notes"><span class="ts">${esc(t.clock)}</span><span>${esc(t.text)}</span></div>`);
-  line.onclick = () => {
+  const line = h(`<div class="line" title="Click to add to notes"><button class="ts" title="Play from here">${esc(t.clock)}</button><span>${esc(t.text)}</span></div>`);
+  line.onclick = (e) => {
+    if (e.target.closest('.ts')) {
+      if (!playWall(t.at - 6000)) toast('No recording covers this moment.');
+      return;
+    }
     editor.insertBlock(`> 🎙️ [${t.clock}] ${t.text}`);
     toast('Added to notes');
   };
@@ -472,7 +523,9 @@ function appendTranscriptLine(t) {
 }
 function renderTranscript() {
   $('#transcript').innerHTML = '';
-  if (!speechSupported) $('#speechHint').textContent = 'Live transcription needs Chrome or Edge on desktop. You can still take notes and ask questions.';
+  $('#speechHint').textContent = speechSupported
+    ? 'Press 🎙️ to record the lecture and transcribe it live (your browser\'s speech recognition). Click a line to add it to your notes, or its time to replay the audio from there. [mm:ss] timestamps in Read view also jump to the recording.'
+    : 'Live transcription needs Chrome or Edge. In this browser 🎙️ records audio only; you can replay it from your timestamps.';
   (S.note?.transcript || []).forEach(appendTranscriptLine);
   if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
 }
@@ -547,6 +600,19 @@ function bindCites(root, cites = []) {
 
 function showCite(c, anchor) {
   const pop = els.citePop;
+  // Dialogs sit in the browser's top layer, so the popup must live inside the dialog to show above it.
+  const host = els.modal.open ? els.modal : document.body;
+  if (pop.parentElement !== host) host.appendChild(pop);
+  if (c.web) {
+    pop.innerHTML = `<div class="src">🌐 ${esc(c.name || 'Web page')}</div><div class="where">${esc(c.where || '')} · from the web, not your course material</div>
+      ${c.quote ? `<blockquote>${esc(c.quote.slice(0, 900))}</blockquote>` : ''}<div class="row"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Open page ↗</a></div>`;
+    pop.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const w = Math.min(380, window.innerWidth - 20);
+    pop.style.left = `${Math.max(10, Math.min(r.left - w / 2, window.innerWidth - w - 10))}px`;
+    pop.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 260)}px`;
+    return;
+  }
   const src = S.sources.find((s) => s.id === c.sourceId);
   const quote = (c.quote || '').replace(/^\[[^\]\n]+\]\n/, '').trim();
   pop.innerHTML = `<div class="src">📄 ${esc(c.name || 'Source')}</div>
@@ -593,7 +659,7 @@ function setBusy(busy) {
   els.askSend.classList.toggle('stop', busy);
 }
 
-async function sendQuestion(question, { style, selection } = {}) {
+async function sendQuestion(question, { style, selection, sketch: sketchOverride } = {}) {
   question = question.trim();
   if (!question || !S.note) return;
   if (S.busy) return toast('Still answering… press ■ to stop it first.');
@@ -621,6 +687,8 @@ async function sendQuestion(question, { style, selection } = {}) {
       selection,
       focusIds: note.focusIds,
       style,
+      aiMode: aiMode(),
+      sketch: sketchOverride ?? (getSettings().viewMode === 'draw' ? await sketchImage() : null),
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
         cancelAnimationFrame(raf);
@@ -628,7 +696,7 @@ async function sendQuestion(question, { style, selection } = {}) {
           const stick = els.chat.scrollHeight - els.chat.scrollTop - els.chat.clientHeight < 60;
           $('.body', live).innerHTML = renderMarkdown(text, { cites });
           $('.body', live).classList.toggle('typing', status !== 'done');
-          $('.status-line', live).textContent = status === 'thinking' && !text ? 'Thinking…' : '';
+          $('.status-line', live).textContent = status === 'searching' ? 'Searching the web…' : status === 'thinking' && !text ? 'Thinking…' : '';
           bindCites(live, cites);
           if (stick) els.chat.scrollTop = els.chat.scrollHeight;
         });
@@ -737,7 +805,7 @@ async function runReview(key) {
   if (key === 'catchup' && !note.transcript.length) {
     return toast('Catch-up needs the live transcript. Start it with 🎙️ (Chrome/Edge).', { error: true, ms: 4500 });
   }
-  if (key !== 'catchup' && !els.editor.value.trim() && !note.transcript.length) return toast('Write some notes first.');
+  if (key !== 'catchup' && !els.editor.value.trim() && !note.transcript.length && !hasInk(note.ink)) return toast('Write some notes first.');
   await saveNow();
   switchTab('review');
   const out = $('#reviewOut');
@@ -757,6 +825,8 @@ async function runReview(key) {
       note: { ...note, content: els.editor.value },
       transcript: note.transcript,
       focusIds: note.focusIds,
+      aiMode: aiMode(),
+      sketch: key === 'catchup' ? null : await sketchImage(),
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
         cancelAnimationFrame(raf);
@@ -1195,6 +1265,15 @@ function settingsDialog() {
           <input type="number" name="fullContextChars" min="0" step="50000" value="${s.fullContextChars}" /></label>
         <label>Transcript the assistant sees <small>minutes of recent lecture transcript included with each question</small>
           <input type="number" name="transcriptMinutes" min="1" max="120" value="${s.transcriptMinutes}" /></label>
+        <label>Default mode for new courses <small>Closed = course material only · Open = plus general knowledge. Each course can override this.</small>
+          <select name="aiMode">${Object.entries(AI_MODES).map(([k, m]) => `<option value="${k}" ${s.aiMode === k ? 'selected' : ''}>${m.label} – ${m.hint}</option>`).join('')}</select></label>
+        <label class="check"><input type="checkbox" name="webSearch" ${s.webSearch ? 'checked' : ''} /> In Open mode, let the assistant search the web (cited with 🌐; small extra cost per search)</label>
+      </fieldset>
+      <fieldset><legend>Lecture capture</legend>
+        <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when I press 🎙️ (saved on this device, replay from any timestamp)</label>
+        <label>Live AI summary every <small>minutes while 🎙️ is on (0 = only when I press Summarize now)</small>
+          <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" /></label>
+        <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
       </fieldset>
       <fieldset><legend>Google Drive</legend>
         <label>OAuth Client ID <small>One-time setup, about 5 minutes. See README → "Google Drive setup". This page's address must be listed as an authorized JavaScript origin: <code>${esc(location.origin)}</code></small>
@@ -1211,6 +1290,8 @@ function settingsDialog() {
         <label class="check"><input type="checkbox" name="smartSymbols" ${s.smartSymbols ? 'checked' : ''} /> Smart symbols (-> becomes →, != becomes ≠, >= becomes ≥ …)</label>
         <label class="check"><input type="checkbox" name="autoTimestamp" ${s.autoTimestamp ? 'checked' : ''} /> Timestamp every new paragraph automatically</label>
         <label>Transcription language<input type="text" name="speechLang" value="${esc(s.speechLang)}" placeholder="en-US, en-GB, el-GR, fr-FR…" /></label>
+        <label class="check"><input type="checkbox" name="penOnly" ${s.penOnly ? 'checked' : ''} /> Drawing: pen-only mode (fingers scroll, only a stylus draws)</label>
+        <div class="row"><label>Focus timer<input type="number" name="pomodoroWork" min="5" max="120" value="${s.pomodoroWork}" style="width:80px" /></label><label>Break<input type="number" name="pomodoroBreak" min="1" max="60" value="${s.pomodoroBreak}" style="width:80px" /></label><span class="muted" style="align-self:flex-end">minutes</span></div>
       </fieldset>
       <fieldset><legend>Your data</legend>
         <p class="hint">Everything is stored in this browser. Export a backup regularly, or save notes to Google Drive.</p>
@@ -1234,12 +1315,23 @@ function settingsDialog() {
       smartSymbols: f.get('smartSymbols') === 'on',
       autoTimestamp: f.get('autoTimestamp') === 'on',
       speechLang: f.get('speechLang').trim() || 'en-US',
+      aiMode: f.get('aiMode'),
+      webSearch: f.get('webSearch') === 'on',
+      recordAudio: f.get('recordAudio') === 'on',
+      liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
+      penOnly: f.get('penOnly') === 'on',
+      pomodoroWork: Number(f.get('pomodoroWork')) || 25,
+      pomodoroBreak: Number(f.get('pomodoroBreak')) || 5,
     };
   };
   form.onsubmit = (e) => {
     e.preventDefault();
     setSettings(read());
     applyAppearance();
+    renderInkBar();
+    renderLive();
+    pomo.render();
+    ink.redraw();
     closeModal();
     renderSources();
     if (!S.note?.chat.length) renderChat();
@@ -1344,13 +1436,13 @@ function cardEditor(list, { title = 'New flashcards' } = {}) {
 }
 
 async function generateCards() {
-  if (!els.editor.value.trim()) return toast('Write some notes first.');
+  if (!els.editor.value.trim() && !hasInk(S.note?.ink)) return toast('Write some notes first.');
   const btn = $('#genCardsBtn');
   btn.disabled = true;
   btn.textContent = '🃏 Making flashcards…';
   try {
     await saveNow();
-    const cards = await makeFlashcards({ course: S.course, sources: S.sources, note: S.note, focusIds: S.note.focusIds });
+    const cards = await makeFlashcards({ course: S.course, sources: S.sources, note: S.note, focusIds: S.note.focusIds, sketch: await sketchImage() });
     if (!cards.length) toast('No flashcards suggested for these notes.');
     else cardEditor(cards, { title: `${cards.length} suggested flashcards` });
   } catch (e) {
@@ -1504,13 +1596,18 @@ function shortcutsDialog() {
     ['Ctrl Alt 1/2/3', 'Heading level'],
     ['Tab · Shift Tab', 'Indent · outdent'],
     ['Ctrl Alt S', 'Start / pause class timer'],
-    ['Ctrl Alt M', 'Start / stop live transcript'],
+    ['Ctrl Alt M', 'Start / stop recording + live transcript'],
+    ['Ctrl Alt P', 'Play the recording at the timestamp on this line'],
+    ['Ctrl Alt L', 'Live summary now'],
+    ['Ctrl Alt O', 'Switch assistant: Closed ⇄ Open'],
+    ['Ctrl Alt D', 'Draw view (freehand) ⇄ back'],
+    ['P · H · E · V', 'In Draw view: pen · highlighter · eraser · move images'],
     ['Ctrl Alt N', 'New lecture'],
     ['Ctrl Shift P', 'Cycle Write / Split / Read view'],
     ['Ctrl \\', 'Focus mode (hide everything but notes)'],
     ['Ctrl Alt B', 'Toggle sidebar'],
     ['Ctrl Shift F', 'Search notes'],
-    ['Alt 1–4', 'Switch panel tab: Ask, Transcript, Review, Sources'],
+    ['Alt 1–5', 'Switch panel tab: Ask, Live, Audio, Review, Sources'],
     ['Ctrl S', 'Save now (and to Drive if linked)'],
   ];
   openModal(`<h2>Keyboard shortcuts <button class="icon-btn" data-close>✕</button></h2>
@@ -1525,10 +1622,954 @@ function welcome() {
       <li><b>Create a course</b> (next step).</li>
       <li><b>Add sources</b>: link the Google Drive folder with your slides and readings, or drop files in.</li>
       <li><b>Add your Anthropic API key</b> in ⚙️ Settings.</li>
-      <li>In class: <b>▶ Start class</b>, turn on the 🎙️ transcript, and type. <kbd>Ctrl K</kbd> to ask anything.</li>
+      <li>In class: <b>▶ Start class</b>, press 🎙️ to record + transcribe, and type (or switch to <b>✏️ Draw</b> to handwrite). The <b>✨ Live</b> tab summarizes as you go; <kbd>Ctrl K</kbd> asks anything.</li>
+      <li>Choose <b>📕 Closed</b> (answers only from your course material) or <b>🌐 Open</b> (plus general knowledge) in the Ask panel.</li>
+      <li>Before exams: <b>🎓 Study hub</b> for study guides, practice tests, a study plan and teach-it-back checks.</li>
     </ol>
     <div class="modal-foot"><button class="primary" id="welcomeGo">Create my first course</button></div>`);
   $('#welcomeGo').onclick = () => courseDialog();
+}
+
+// ---------- Lecture templates ----------
+
+const TEMPLATES = {
+  blank: { label: 'Blank', text: '' },
+  cornell: { label: 'Cornell notes', text: '## ❓ Cues & questions\n- \n\n## 📝 Notes\n- \n\n## 🧾 Summary (after class, in 3 sentences)\n' },
+  outline: { label: 'Outline', text: '## Topic 1\n- \n\n## Topic 2\n- \n\n## Key terms\n- term :: definition\n\n## To review\n- [ ] \n' },
+  lab: { label: 'Lab / practical', text: '## Aim\n\n## Method\n1. \n\n## Observations\n- \n\n## Results\n\n## Conclusion\n' },
+  problems: { label: 'Problem class / math', text: '## Problem 1\n**Given:** \n**Find:** \n**Solution:**\n$$\n\n$$\n**Takeaway:** \n' },
+  reading: { label: 'Reading / seminar', text: '**Source:** \n\n## Main argument\n\n## Key points\n- \n\n## Quotes (with page)\n> \n\n## My questions\n- ❓ \n' },
+};
+
+// ---------- Closed / Open assistant mode ----------
+
+const aiMode = () => S.course?.aiMode || getSettings().aiMode || 'open';
+
+async function setAiMode(mode) {
+  if (!S.course || !AI_MODES[mode]) return;
+  S.course.aiMode = mode;
+  await store.put('courses', S.course);
+  renderMode();
+}
+
+function renderMode() {
+  const m = aiMode();
+  $$('#modeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  $('#askHint').textContent = m === 'closed' ? '📕 Closed: course material only' : `🌐 Open: course material + general knowledge${getSettings().webSearch ? ' + web' : ''}`;
+  els.askInput.placeholder = m === 'closed' ? 'Ask about your course material…  (Enter to send, Esc back to notes)' : 'Ask about the course…  (Enter to send, Esc back to notes)';
+}
+
+// ---------- Freehand drawing ----------
+
+const INK_COLORS = ['#1b1d24', '#d92d4f', '#2563eb', '#16a34a', '#facc15', '#7c3aed'];
+let sketchCache = { key: null, url: null };
+let inkVersion = 0;
+let inkDirty = null;
+const inkSave = debounce(() => {
+  const n = inkDirty;
+  inkDirty = null;
+  if (n) store.put('notes', n).then(() => S.note === n && renderNoteList());
+}, 700);
+
+const ink = new InkCanvas($('#inkScroll'), {
+  onChange: (data) => {
+    if (!S.note) return;
+    S.note.ink = data;
+    S.note.updatedAt = Date.now();
+    inkVersion++;
+    inkDirty = S.note;
+    inkSave();
+  },
+  getPenOnly: () => getSettings().penOnly,
+});
+ink.onSelect = (it) => ($('#inkDelImg').hidden = !it);
+
+/** The current lecture's sketch page as a JPEG data URL (cached until it changes), or null. */
+async function sketchImage() {
+  if (!S.note || !hasInk(S.note.ink)) return null;
+  const key = `${S.note.id}:${inkVersion}`;
+  if (sketchCache.key !== key) sketchCache = { key, url: await ink.exportImage() };
+  return sketchCache.url;
+}
+
+function renderInkBar() {
+  const s = getSettings();
+  ink.setTool(s.inkTool);
+  // The highlighter keeps its own color (yellow by default) so it never comes out as a grey smear.
+  const color = s.inkTool === 'hl' ? s.inkHlColor : s.inkColor;
+  ink.color = color;
+  ink.width = s.inkWidth;
+  $$('#inkTools button').forEach((b) => b.classList.toggle('active', b.dataset.tool === s.inkTool));
+  $$('#inkColors button').forEach((b) => b.classList.toggle('active', b.dataset.color === color));
+  $('#inkWidth').value = s.inkWidth;
+  $('#inkPenOnly').classList.toggle('on', !!s.penOnly);
+  $('#inkBg').value = ink.data.bg || 'lined';
+  ink.applyTouchMode();
+}
+
+async function addInkImage(file) {
+  if (!file?.type?.startsWith('image/')) return;
+  try {
+    ink.setTool('move');
+    setSettings({ inkTool: 'move' });
+    renderInkBar();
+    ink.selected = await ink.addImage(await fileToDataUrl(file));
+    ink.drawLive();
+    $('#inkDelImg').hidden = false;
+    toast('Image added. Drag to move, drag the corner to resize, then pick ✒️ to annotate.');
+  } catch (e) {
+    toast(e.message, { error: true });
+  }
+}
+
+async function inkToText() {
+  const img = await sketchImage();
+  if (!img) return toast('Nothing drawn on this page yet.');
+  openModal(
+    `<h2>✨ Handwriting → typed notes <button class="icon-btn" data-close>✕</button></h2>
+     <div class="md" id="htOut"><p class="muted">Reading your handwriting…</p></div>
+     <div class="modal-foot"><button data-close>Close</button><button class="primary" id="htInsert" disabled>↳ Add to my typed notes</button></div>`,
+    { wide: true },
+  );
+  const out = $('#htOut');
+  try {
+    const r = await readHandwriting({ course: S.course, image: img, onUpdate: ({ text }) => out.isConnected && (out.innerHTML = renderMarkdown(text || '…')) });
+    const btn = $('#htInsert');
+    if (!btn) return;
+    btn.disabled = false;
+    btn.onclick = () => {
+      closeModal();
+      setView('edit');
+      els.editor.setSelectionRange(els.editor.value.length, els.editor.value.length);
+      editor.insertBlock(`## ✏️ From my handwritten page\n${r.text.trim()}`);
+      toast('Added to your typed notes');
+    };
+  } catch (e) {
+    if (out.isConnected) out.innerHTML = `<p class="danger">${esc(e.message)}</p>`;
+  }
+}
+
+function inkKeys(e, mod, k) {
+  const t = e.target;
+  if (t.closest?.('input, textarea, select, [contenteditable]')) return false;
+  if (mod && k === 'z') ink[e.shiftKey ? 'redo' : 'undo']();
+  else if (mod && k === 'y') ink.redo();
+  else if (!mod && !e.altKey && { p: 'pen', h: 'hl', e: 'eraser', v: 'move' }[k]) {
+    setSettings({ inkTool: { p: 'pen', h: 'hl', e: 'eraser', v: 'move' }[k] });
+    renderInkBar();
+  } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && ink.selected) {
+    ink.deleteSelected();
+    $('#inkDelImg').hidden = true;
+  } else return false;
+  e.preventDefault();
+  return true;
+}
+
+function wireInk() {
+  $('#inkColors').innerHTML = INK_COLORS.map((c) => `<button data-color="${c}" style="--c:${c}" title="${c}"></button>`).join('');
+  $('#inkTools').onclick = (e) => {
+    const t = e.target.closest('button')?.dataset.tool;
+    if (!t) return;
+    setSettings({ inkTool: t });
+    renderInkBar();
+  };
+  $('#inkColors').onclick = (e) => {
+    const c = e.target.closest('button')?.dataset.color;
+    if (!c) return;
+    const tool = getSettings().inkTool;
+    const patch = tool === 'hl' ? { inkHlColor: c } : { inkColor: c };
+    if (!['pen', 'hl'].includes(tool)) patch.inkTool = 'pen';
+    setSettings(patch);
+    renderInkBar();
+  };
+  $('#inkWidth').oninput = (e) => {
+    setSettings({ inkWidth: Number(e.target.value) });
+    ink.width = Number(e.target.value);
+  };
+  $('#inkUndo').onclick = () => ink.undo();
+  $('#inkRedo').onclick = () => ink.redo();
+  $('#inkBg').onchange = (e) => ink.setBackground(e.target.value);
+  $('#inkImage').onchange = (e) => {
+    addInkImage(e.target.files[0]);
+    e.target.value = '';
+  };
+  $('#inkDelImg').onclick = () => {
+    ink.deleteSelected();
+    $('#inkDelImg').hidden = true;
+  };
+  $('#inkToText').onclick = inkToText;
+  $('#inkAsk').onclick = () => {
+    if (!hasInk(S.note?.ink)) return toast('Draw or write something first.');
+    setAskSelection('');
+    switchTab('ask');
+    els.askInput.placeholder = 'Ask about your sketch page… (it is sent along while you are in Draw view)';
+    els.askInput.focus();
+  };
+  $('#inkPenOnly').onclick = () => {
+    setSettings({ penOnly: !getSettings().penOnly });
+    renderInkBar();
+    toast(getSettings().penOnly ? 'Pen-only: only a stylus draws, fingers scroll.' : 'Fingers and mouse draw too.');
+  };
+  $('#inkExport').onclick = async () => {
+    const url = await ink.exportImage({ type: 'image/png', maxSide: 3000 });
+    if (!url) return toast('Nothing drawn yet.');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName(`${S.note.date} ${S.note.title}`)} sketch.png`;
+    a.click();
+  };
+  $('#inkClear').onclick = () => {
+    if (!hasInk(ink.data)) return;
+    if (confirm('Clear this page? (You can undo with Ctrl+Z.)')) ink.clear();
+  };
+  document.addEventListener('paste', (e) => {
+    if (getSettings().viewMode !== 'draw' || els.modal.open) return;
+    const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
+    if (file) {
+      e.preventDefault();
+      addInkImage(file);
+    }
+  });
+  const sc = $('#inkScroll');
+  sc.addEventListener('dragover', (e) => e.preventDefault());
+  sc.addEventListener('drop', (e) => {
+    e.preventDefault();
+    addInkImage([...e.dataTransfer.files].find((f) => f.type.startsWith('image/')));
+  });
+  renderInkBar();
+}
+
+// ---------- Audio recording & playback ----------
+
+async function startRecorder(note) {
+  const rec = new AudioRecorder({
+    onSave: async (seg) => {
+      await store.put('audio', seg);
+      if (!note.hasAudio) {
+        note.hasAudio = true;
+        await store.put('notes', note);
+        if (S.note === note) renderNoteList();
+      }
+      if (S.note === note) {
+        S.audio = S.audio.filter((a) => a.id !== seg.id).concat(seg).sort((a, b) => a.startedAt - b.startedAt);
+        renderRecordings();
+      }
+    },
+    onLevel: (v) => ($('#recLevel').style.width = `${Math.round(v * 100)}%`),
+  });
+  S.recorder = rec;
+  $('#recState').hidden = false;
+  renderMicState(true);
+  try {
+    await rec.start({ id: uid(), courseId: note.courseId, noteId: note.id, startElapsed: elapsed() });
+  } catch (e) {
+    if (S.recorder === rec) S.recorder = null;
+    $('#recState').hidden = true;
+    if (!micOn()) renderMicState(false);
+    toast(/denied|NotAllowed/i.test(`${e.name} ${e.message}`) ? 'Microphone access was blocked, so the lecture is not being recorded.' : `Could not start recording: ${e.message}`, { error: true, ms: 6000 });
+  }
+}
+
+function stopRecorder() {
+  const r = S.recorder;
+  S.recorder = null;
+  $('#recState').hidden = true;
+  r?.stop();
+}
+
+async function loadAudio(note) {
+  const list = (await store.byNote('audio', note.id)).sort((a, b) => a.startedAt - b.startedAt);
+  if (S.note !== note) return;
+  S.audio = list;
+  renderRecordings();
+  if (list.length && getSettings().viewMode !== 'edit') renderPreview();
+}
+
+function renderRecordings() {
+  const box = $('#recBox');
+  box.hidden = !S.audio.length;
+  if (!S.audio.length) {
+    $('#player').removeAttribute('src');
+    S.playerSeg = null;
+    return;
+  }
+  const total = S.audio.reduce((a, x) => a + (x.duration || 0), 0);
+  $('#recTotal').textContent = `${fmtClock(total)} total`;
+  $('#recList').innerHTML = S.audio
+    .map(
+      (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}">▶ Part ${i + 1}</button><span class="muted">from ${fmtClock(a.startElapsed || 0)} · ${fmtClock(a.duration || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
+    )
+    .join('');
+}
+
+const waitFor = (el, ev, ms = 4000) =>
+  new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    el.addEventListener(ev, () => (clearTimeout(t), resolve()), { once: true });
+  });
+
+async function loadSeg(seg) {
+  const p = $('#player');
+  if (S.playerSeg?.id === seg.id && S.playerSegDur === seg.duration) return p;
+  if (S.audioUrl) URL.revokeObjectURL(S.audioUrl);
+  S.audioUrl = URL.createObjectURL(seg.blob);
+  S.playerSeg = seg;
+  S.playerSegDur = seg.duration;
+  p.src = S.audioUrl;
+  await waitFor(p, 'loadedmetadata');
+  // Recordings from MediaRecorder have no duration header; this makes the browser index the file so seeking works.
+  if (!isFinite(p.duration)) {
+    p.currentTime = 1e101;
+    await waitFor(p, 'durationchange', 3000);
+    p.currentTime = 0;
+  }
+  renderRecordings();
+  return p;
+}
+
+async function playSeg(seg, offsetSec) {
+  const p = await loadSeg(seg);
+  p.currentTime = Math.max(0, offsetSec);
+  p.play().catch(() => {});
+  if (getSettings().rightTab !== 'transcript') switchTab('transcript');
+}
+
+/** Play from a class-timer position (ms). Returns false if no recording covers it. */
+function playAt(ms) {
+  const seg = S.audio.find((a) => ms >= (a.startElapsed || 0) - 2000 && ms <= (a.startElapsed || 0) + (a.duration || 0));
+  if (!seg) return false;
+  playSeg(seg, (ms - (seg.startElapsed || 0)) / 1000 - 2);
+  return true;
+}
+
+/** Play from a wall-clock time (transcript lines). */
+function playWall(at) {
+  const seg = S.audio.find((a) => at >= a.startedAt - 8000 && at <= a.startedAt + (a.duration || 0));
+  if (!seg) return false;
+  playSeg(seg, (at - seg.startedAt) / 1000);
+  return true;
+}
+
+const TS_RE = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
+const clockToMs = (h, m, s) => ((Number(h) || 0) * 3600 + Number(m) * 60 + Number(s)) * 1000;
+
+/** In the Read view, make [mm:ss] timestamps clickable to replay the lecture from there. */
+function linkTimestamps(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('code, pre, .katex') ? NodeFilter.FILTER_REJECT : TS_RE.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    TS_RE.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of node.nodeValue.matchAll(TS_RE)) {
+      frag.append(node.nodeValue.slice(last, m.index));
+      const b = document.createElement('button');
+      b.className = 'ts-link';
+      b.textContent = `▶ ${m[0].slice(1, -1)}`;
+      b.title = 'Play the recording from here';
+      b.dataset.ms = clockToMs(m[1], m[2], m[3]);
+      frag.append(b);
+      last = m.index + m[0].length;
+    }
+    frag.append(node.nodeValue.slice(last));
+    node.replaceWith(frag);
+  }
+  TS_RE.lastIndex = 0;
+}
+
+function playCurrentLine() {
+  if (!S.audio.length) return toast('No recording for this lecture yet. Press 🎙️ in class to record.');
+  const v = els.editor.value;
+  const before = v.slice(0, v.indexOf('\n', els.editor.selectionStart) === -1 ? v.length : v.indexOf('\n', els.editor.selectionStart));
+  const all = [...before.matchAll(TS_RE)];
+  TS_RE.lastIndex = 0;
+  const m = all[all.length - 1];
+  if (!m) return toast('No [mm:ss] timestamp on or above this line.');
+  if (!playAt(clockToMs(m[1], m[2], m[3]))) toast('No recording covers that timestamp.');
+}
+
+function wireRecordings() {
+  $('#recList').onclick = async (e) => {
+    const play = e.target.closest('[data-play]');
+    const del = e.target.closest('[data-delrec]');
+    if (play) playSeg(S.audio[Number(play.dataset.play)], 0);
+    else if (del) {
+      const seg = S.audio[Number(del.dataset.delrec)];
+      if (!confirm('Delete this recording? This cannot be undone.')) return;
+      if (S.recorder?.segment?.id === seg.id) return toast('Stop recording first.');
+      await store.del('audio', seg.id);
+      S.audio = S.audio.filter((a) => a.id !== seg.id);
+      if (S.playerSeg?.id === seg.id) S.playerSeg = null;
+      if (!S.audio.length) {
+        S.note.hasAudio = false;
+        persistNote();
+        renderNoteList();
+      }
+      renderRecordings();
+    }
+  };
+  $('#rateSeg').onclick = (e) => {
+    const r = e.target.closest('[data-rate]')?.dataset.rate;
+    if (!r) return;
+    $('#player').playbackRate = Number(r);
+    $$('#rateSeg button').forEach((b) => b.classList.toggle('active', b.dataset.rate === r));
+  };
+  $('#rateSeg button').classList.add('active');
+  $('#recDownload').onclick = () => {
+    const seg = S.playerSeg || S.audio[0];
+    if (!seg) return;
+    const ext = /mp4/.test(seg.mime) ? 'm4a' : /ogg/.test(seg.mime) ? 'ogg' : 'webm';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(seg.blob);
+    a.download = `${safeName(`${S.note.date} ${S.note.title}`)} part ${S.audio.indexOf(seg) + 1}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  };
+  els.preview.addEventListener('click', (e) => {
+    const b = e.target.closest('.ts-link');
+    if (b && !playAt(Number(b.dataset.ms))) toast('No recording covers that timestamp.');
+  });
+}
+
+// ---------- Live AI summary ----------
+
+function renderLive() {
+  const s = getSettings();
+  $('#liveAuto').checked = !!s.liveSummaryAuto && s.liveSummaryMinutes > 0;
+  $('#liveEvery').value = s.liveSummaryMinutes || 5;
+  const list = $('#liveList');
+  const items = S.note?.liveSummaries || [];
+  $('#liveHint').hidden = items.length > 0;
+  list.innerHTML = '';
+  if (S.liveBusy && S.liveNote === S.note) list.appendChild(h('<div class="live-card busy"><span class="typing muted">Summarizing the latest part of the lecture…</span></div>'));
+  items
+    .map((it, i) => [it, i])
+    .reverse()
+    .forEach(([it, i]) => list.appendChild(liveCard(it, i)));
+}
+
+function liveCard(it, idx) {
+  it.used ||= { terms: [], add: [] };
+  const el = h(`<div class="live-card">
+    <div class="live-head"><span class="ts">${esc(it.from)}–${esc(it.to)}</span><span class="grow"></span>
+      <button class="icon-btn" data-a="insert" title="Insert into notes">↳</button><button class="icon-btn" data-a="del" title="Remove">✕</button></div>
+    <ul class="md">${it.summary.map((b) => `<li>${renderMarkdown(b).replace(/^<p>|<\/p>\s*$/g, '')}</li>`).join('')}</ul>
+    ${it.terms?.length ? `<div class="live-sec">Key terms</div>${it.terms.map((t, i) => `<div class="live-item ${it.used.terms.includes(i) ? 'used' : ''}"><span class="md"><b>${esc(t.term)}</b>: ${renderMarkdown(t.definition).replace(/^<p>|<\/p>\s*$/g, '')}</span><button data-a="card" data-i="${i}" title="Make a flashcard">＋🃏</button></div>`).join('')}` : ''}
+    ${it.add_to_notes?.length ? `<div class="live-sec">Missing from your notes</div>${it.add_to_notes.map((t, i) => `<div class="live-item ${it.used.add.includes(i) ? 'used' : ''}"><span class="md">${renderMarkdown(t).replace(/^<p>|<\/p>\s*$/g, '')}</span><button data-a="add" data-i="${i}" title="Add to notes">＋ add</button></div>`).join('')}` : ''}
+    ${it.question ? `<div class="live-sec">Worth asking</div><div class="live-item"><span>❓ ${esc(it.question)}</span><button data-a="ask" title="Ask the assistant">💬</button><button data-a="q" title="Add to notes as a ❓ question">＋</button></div>` : ''}
+  </div>`);
+  el.onclick = async (e) => {
+    const b = e.target.closest('button[data-a]');
+    if (!b) return;
+    const a = b.dataset.a;
+    const i = Number(b.dataset.i);
+    if (a === 'insert') {
+      editor.insertBlock(`### ✨ Summary [${it.from}–${it.to}]\n${it.summary.map((x) => `- ${x}`).join('\n')}${it.terms?.length ? '\n' + it.terms.map((t) => `- ${t.term} :: ${t.definition}`).join('\n') : ''}`);
+      toast('Inserted into notes');
+    } else if (a === 'del') {
+      S.note.liveSummaries.splice(idx, 1);
+      persistNote();
+      renderLive();
+      return;
+    } else if (a === 'card') {
+      await addCards([{ front: it.terms[i].term, back: it.terms[i].definition }]);
+      it.used.terms.push(i);
+      toast(`Flashcard added: ${it.terms[i].term}`);
+    } else if (a === 'add') {
+      editor.insertBlock(`- ${it.add_to_notes[i]} *(from live summary)*`);
+      it.used.add.push(i);
+      toast('Added to notes');
+    } else if (a === 'ask') return sendQuestion(it.question);
+    else if (a === 'q') {
+      editor.insertBlock(`- ❓ ${it.question}`);
+      toast('Added as a ❓ question');
+    }
+    persistNote();
+    if (['card', 'add'].includes(a)) b.closest('.live-item').classList.add('used');
+  };
+  return el;
+}
+
+async function runLive({ manual = false } = {}) {
+  const note = S.note;
+  if (!note || S.liveBusy) return manual && S.liveBusy && toast('A live summary is already being written…');
+  if (!getSettings().anthropicKey) return manual && toast('Add your Anthropic API key in ⚙️ Settings first.', { error: true });
+  const last = note.liveSummaries.at(-1);
+  const sinceAt = last?.untilAt || 0;
+  const fresh = note.transcript.filter((t) => t.at > sinceAt);
+  if (!fresh.length && !els.editor.value.trim()) return manual && toast('Nothing new to summarize yet: start 🎙️ or write some notes.');
+  if (!fresh.length && manual && last && last.notesLen === els.editor.value.length) return toast('Nothing new since the last summary.');
+  S.liveBusy = true;
+  S.liveNote = note;
+  if (manual) switchTab('live');
+  renderLive();
+  try {
+    await saveNow();
+    const r = await liveSummary({ course: S.course, sources: S.sources, note: { ...note, content: els.editor.value }, transcript: note.transcript, sinceAt, previous: note.liveSummaries, focusIds: note.focusIds, aiMode: aiMode() });
+    note.liveSummaries.push({
+      at: Date.now(),
+      from: fresh[0]?.clock || last?.to || '00:00',
+      to: fresh.at(-1)?.clock || fmtClock(elapsed()),
+      untilAt: fresh.at(-1)?.at || sinceAt,
+      notesLen: els.editor.value.length,
+      summary: r.summary || [],
+      terms: r.terms || [],
+      add_to_notes: r.add_to_notes || [],
+      question: r.question || '',
+    });
+    await store.put('notes', note);
+    if (S.note === note && getSettings().rightTab !== 'live') $('.tabs [data-tab=live]').classList.add('dot');
+  } catch (e) {
+    if (manual) toast(e.message, { error: true, ms: 6000 });
+    else console.warn('Live summary failed', e);
+  } finally {
+    S.liveBusy = false;
+    if (S.note === note) renderLive();
+  }
+}
+
+function liveTick() {
+  const s = getSettings();
+  const note = S.note;
+  if (!note || !S.transcriber || !s.liveSummaryAuto || !s.liveSummaryMinutes || S.liveBusy) return;
+  const last = note.liveSummaries.at(-1);
+  const fresh = note.transcript.filter((t) => t.at > (last?.untilAt || 0));
+  if (fresh.length < 3) return;
+  const since = Math.max(last?.at || 0, fresh[0].at);
+  if (Date.now() - since >= s.liveSummaryMinutes * 60000) runLive();
+}
+
+function wireLive() {
+  $('#liveNowBtn').onclick = () => runLive({ manual: true });
+  $('#liveAuto').onchange = (e) => setSettings({ liveSummaryAuto: e.target.checked, liveSummaryMinutes: getSettings().liveSummaryMinutes || 5 });
+  $('#liveEvery').onchange = (e) => setSettings({ liveSummaryMinutes: Math.max(1, Number(e.target.value) || 5) });
+  $('#liveInsertAll').onclick = () => {
+    const items = S.note?.liveSummaries || [];
+    if (!items.length) return toast('No live summary yet.');
+    editor.insertBlock(`## ✨ Live summary\n${items.map((it) => `**[${it.from}–${it.to}]**\n${it.summary.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}`);
+    toast('Inserted into notes');
+  };
+}
+
+// ---------- Study hub (across lectures) ----------
+
+function studyHistory() {
+  const lines = [];
+  const weakCards = S.cards.filter((c) => (c.lapses || 0) > 0 || (c.ease || 2.5) < 2.2).sort((a, b) => (b.lapses || 0) - (a.lapses || 0)).slice(0, 20);
+  if (weakCards.length) lines.push('Flashcards I keep forgetting:', ...weakCards.map((c) => `- ${c.front} (forgot ${c.lapses || 0}×)`));
+  const missed = (S.course.quizLog || []).filter((q) => !q.correct).slice(-25);
+  if (missed.length) lines.push('Practice-test questions I got wrong:', ...missed.map((q) => `- [${q.topic}] ${q.question}`));
+  const log = S.course.quizLog || [];
+  if (log.length) {
+    const byTopic = {};
+    for (const q of log.slice(-200)) {
+      byTopic[q.topic] ||= [0, 0];
+      byTopic[q.topic][0] += q.correct ? 1 : 0;
+      byTopic[q.topic][1]++;
+    }
+    lines.push('Practice-test score by topic:', ...Object.entries(byTopic).map(([t, [c, n]]) => `- ${t}: ${c}/${n}`));
+  }
+  return lines.join('\n');
+}
+
+function studyHub() {
+  if (!S.course) return;
+  const notes = [...S.notes].sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.createdAt - b.createdAt);
+  const prevSel = new Set(S.studySel?.courseId === S.course.id ? S.studySel.ids : notes.map((n) => n.id));
+  openModal(
+    `<h2>🎓 Study hub · ${esc(S.course.name)} <button class="icon-btn" data-close>✕</button></h2>
+     <div class="study-grid">
+       <div class="study-side">
+         <div class="row"><b>Lectures</b><span class="grow"></span><button class="link" id="stAll">All</button><button class="link" id="stNone">None</button></div>
+         <div class="study-lectures" id="stLectures">${notes.map((n) => `<label><input type="checkbox" value="${n.id}" ${prevSel.has(n.id) ? 'checked' : ''} /> <span>${esc(n.title)}</span> <span class="muted">${esc(n.date || '')}</span></label>`).join('') || '<p class="hint">No lectures yet.</p>'}</div>
+         <label class="study-exam">Exam date <input type="date" id="stExam" value="${esc(S.course.examDate || '')}" /></label>
+         <p class="hint" id="stMode"></p>
+       </div>
+       <div class="study-main">
+         <div class="study-tools">${Object.entries(STUDY).map(([k, t]) => `<button data-kind="${k}">${t.label}</button>`).join('')}<button data-kind="test">🧪 Practice test</button><button data-kind="teach">🗣️ Teach it back</button><button data-kind="custom">✍️ Ask across lectures</button></div>
+         <div id="studyOut" class="study-out"><p class="hint">Pick lectures on the left, then a tool. <b>Study guide</b> and <b>cheat sheet</b> synthesize everything; <b>Practice test</b> is interactive and remembers what you got wrong; <b>My weak spots</b> and <b>Study plan</b> use your flashcard and test history.</p></div>
+       </div>
+     </div>`,
+    { wide: true },
+  );
+  $('#stMode').textContent = `Assistant: ${AI_MODES[aiMode()].label} (${AI_MODES[aiMode()].hint.toLowerCase()}). Change it in the Ask panel.`;
+  const picked = () => {
+    const ids = $$('#stLectures input:checked').map((i) => i.value);
+    S.studySel = { courseId: S.course.id, ids };
+    return notes.filter((n) => ids.includes(n.id));
+  };
+  $('#stAll').onclick = () => $$('#stLectures input').forEach((i) => (i.checked = true));
+  $('#stNone').onclick = () => $$('#stLectures input').forEach((i) => (i.checked = false));
+  $('#stExam').onchange = async (e) => {
+    S.course.examDate = e.target.value;
+    await store.put('courses', S.course);
+  };
+  $('.study-tools', els.modalBody).onclick = (e) => {
+    const kind = e.target.closest('button')?.dataset.kind;
+    if (!kind) return;
+    if (S.busy) return toast('The assistant is busy; wait for it to finish.');
+    const sel = picked();
+    if (!sel.length) return toast('Pick at least one lecture.');
+    $$('.study-tools button', els.modalBody).forEach((b) => b.classList.toggle('active', b.dataset.kind === kind));
+    if (kind === 'test') return practiceSetup(sel);
+    if (kind === 'teach' || kind === 'custom') return studyPrompt(kind, sel);
+    runStudy(kind, sel);
+  };
+  const last = S.course.studyResults?.last;
+  if (last) showStudyResult(last.kind, last);
+}
+
+function studyPrompt(kind, sel) {
+  const out = $('#studyOut');
+  out.innerHTML = kind === 'teach'
+    ? `<p class="hint">Explain a concept in your own words as if teaching a friend. The assistant grades it against your course material and fills the gaps.</p>
+       <input type="text" id="stConcept" placeholder="Concept, e.g. the Krebs cycle" style="width:100%" />
+       <textarea id="stText" rows="8" placeholder="My explanation…" style="width:100%"></textarea>
+       <div class="row"><button class="primary" id="stGo">Check my explanation</button></div>`
+    : `<p class="hint">Ask anything that spans the selected lectures, e.g. "Compare the three models of memory we covered" or "Which lectures cover enzyme kinetics, and what does each add?"</p>
+       <textarea id="stText" rows="5" placeholder="Your question…" style="width:100%"></textarea>
+       <div class="row"><button class="primary" id="stGo">Ask</button></div>`;
+  $('#stText').focus();
+  $('#stGo').onclick = () => {
+    const text = $('#stText').value.trim();
+    if (!text) return toast('Write something first.');
+    const concept = $('#stConcept')?.value.trim();
+    runStudy(kind, sel, kind === 'teach' ? `Concept: ${concept || '(not given)'}\n\n${text}` : text);
+  };
+}
+
+async function runStudy(kind, sel, userText = '') {
+  const out = $('#studyOut');
+  const label = kind === 'teach' ? '🗣️ Teach it back' : kind === 'custom' ? '✍️ Across lectures' : STUDY[kind].label;
+  out.innerHTML = `<div class="result"><h4>${esc(label)}</h4><div class="md body typing"></div><div class="status-line muted">Reading ${sel.length} lecture${sel.length > 1 ? 's' : ''} and your sources…</div><div class="actions"><button data-stop>■ Stop</button></div></div>`;
+  const body = $('.body', out);
+  setBusy(true);
+  S.abort = new AbortController();
+  $('[data-stop]', out).onclick = () => S.abort?.abort();
+  let raf;
+  try {
+    await saveNow();
+    const r = await studyTool({
+      kind,
+      course: S.course,
+      sources: S.sources,
+      notes: sel,
+      history: ['weak', 'plan'].includes(kind) || kind === 'guide' ? studyHistory() : '',
+      examDate: S.course.examDate,
+      aiMode: aiMode(),
+      userText,
+      signal: S.abort.signal,
+      onUpdate: ({ text, cites, status }) => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => {
+          if (!body.isConnected) return;
+          body.innerHTML = renderMarkdown(text, { cites });
+          const st = $('.status-line', out);
+          if (st) st.textContent = status === 'searching' ? 'Searching the web…' : status === 'thinking' && !text ? 'Thinking…' : '';
+        });
+      },
+    });
+    cancelAnimationFrame(raf);
+    const result = { kind, label, text: r.text, cites: r.cites, at: Date.now(), userText };
+    S.course.studyResults = { ...(S.course.studyResults || {}), [kind]: result, last: result };
+    await store.put('courses', S.course);
+    if (out.isConnected) showStudyResult(kind, result);
+  } catch (e) {
+    cancelAnimationFrame(raf);
+    if (out.isConnected) out.innerHTML = e.aborted ? '<p class="hint">Stopped.</p>' : `<p class="danger">${esc(e.message)}</p>`;
+  } finally {
+    setBusy(false);
+    S.abort = null;
+  }
+}
+
+function showStudyResult(kind, r) {
+  const out = $('#studyOut');
+  out.innerHTML = `<div class="result"><h4>${esc(r.label)} <span class="muted" style="font-weight:400;font-size:12px">${ago(r.at)}</span></h4><div class="md body"></div>
+    <div class="actions"><button data-a="note" class="primary">Save as a note</button><button data-a="copy">Copy</button><button data-a="drive">☁️ Save to Drive</button></div></div>`;
+  $('.body', out).innerHTML = renderMarkdown(r.text, { cites: r.cites });
+  bindCites(out, r.cites);
+  $('.actions', out).onclick = async (e) => {
+    const a = e.target.closest('button')?.dataset.a;
+    const plain = plainWithCites(r.text, r.cites);
+    if (a === 'copy') navigator.clipboard.writeText(plain).then(() => toast('Copied'));
+    else if (a === 'note' || a === 'drive') {
+      closeModal();
+      await newNote();
+      els.title.value = `${r.label.replace(/^\S+\s/, '')} – ${S.course.name}`;
+      els.editor.value = plain;
+      onEdit();
+      await saveNow();
+      if (a === 'drive') saveToDrive();
+      else toast('Saved as a new note');
+    }
+  };
+}
+
+function practiceSetup(sel) {
+  const out = $('#studyOut');
+  out.innerHTML = `<div class="row"><label>Questions <select id="ptCount"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+    <label>Difficulty <select id="ptDiff"><option value="mixed">Mixed</option><option value="easy">Warm-up</option><option value="hard">Exam-hard</option></select></label>
+    <label class="inline-check"><input type="checkbox" id="ptWeak" checked /> focus on my weak spots</label>
+    <button class="primary" id="ptGo">Generate test</button></div>
+    <div id="ptBody"></div>`;
+  $('#ptGo').onclick = async () => {
+    const box = $('#ptBody');
+    box.innerHTML = '<p class="muted typing">Writing your practice test…</p>';
+    $('#ptGo').disabled = true;
+    try {
+      const qs = await practiceTest({ course: S.course, sources: S.sources, notes: sel, count: Number($('#ptCount').value), difficulty: $('#ptDiff').value, history: $('#ptWeak').checked ? studyHistory() : '', aiMode: aiMode() });
+      if (box.isConnected) runPractice(box, qs);
+    } catch (e) {
+      if (box.isConnected) box.innerHTML = `<p class="danger">${esc(e.message)}</p>`;
+    } finally {
+      const go = $('#ptGo');
+      if (go) go.disabled = false;
+    }
+  };
+}
+
+function runPractice(box, qs) {
+  if (!qs.length) return (box.innerHTML = '<p class="hint">No questions came back. Try again.</p>');
+  const md = (t) => renderMarkdown(t).replace(/^<p>|<\/p>\s*$/g, '');
+  box.innerHTML = `<ol class="pt-list">${qs
+    .map(
+      (q, i) => `<li class="pt-q" data-i="${i}"><div class="md">${md(q.question)}</div><span class="muted pt-topic">${esc(q.topic)}</span>
+      ${q.options.map((o, j) => `<label class="pt-opt"><input type="radio" name="pt${i}" value="${j}" /> <span class="md">${md(o)}</span></label>`).join('')}
+      <div class="pt-exp md" hidden></div></li>`,
+    )
+    .join('')}</ol><div class="row"><button class="primary" id="ptCheck">Check answers</button><span id="ptScore" class="pt-score"></span></div>`;
+  $('#ptCheck').onclick = async () => {
+    let score = 0;
+    const missed = [];
+    const log = (S.course.quizLog ||= []);
+    qs.forEach((q, i) => {
+      const li = $(`.pt-q[data-i="${i}"]`, box);
+      const chosen = $(`input[name=pt${i}]:checked`, li);
+      const pick = chosen ? Number(chosen.value) : -1;
+      const ok = pick === q.answer;
+      if (ok) score++;
+      else missed.push(q);
+      $$('.pt-opt', li).forEach((l, j) => {
+        l.classList.toggle('right', j === q.answer);
+        l.classList.toggle('wrong', j === pick && !ok);
+        $('input', l).disabled = true;
+      });
+      const exp = $('.pt-exp', li);
+      exp.hidden = false;
+      exp.innerHTML = `${ok ? '✅' : pick < 0 ? '⏭️ Skipped.' : '❌'} ${renderMarkdown(q.explanation)}`;
+      log.push({ at: Date.now(), topic: q.topic, question: q.question, correct: ok });
+    });
+    if (log.length > 400) log.splice(0, log.length - 400);
+    await store.put('courses', S.course);
+    $('#ptScore').textContent = `Score: ${score}/${qs.length} (${Math.round((score / qs.length) * 100)}%)`;
+    const btn = $('#ptCheck');
+    btn.textContent = missed.length ? `🃏 Make flashcards from the ${missed.length} I missed` : '🎉 Perfect!';
+    btn.onclick = missed.length
+      ? () => {
+          closeModal();
+          cardEditor(missed.map((q) => ({ front: q.question, back: `${q.options[q.answer]}\n\n${q.explanation}` })), { title: 'Cards from missed questions' });
+        }
+      : null;
+  };
+}
+
+// ---------- Deadlines & to-dos (📌 lines and unchecked boxes across lectures) ----------
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+function parseDue(text, baseDate) {
+  const base = baseDate ? new Date(`${baseDate}T12:00:00`) : new Date();
+  const t = text.toLowerCase();
+  let m = /\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/.exec(t);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+  const fix = (d) => {
+    // A date without a year that is far in the past probably means next year.
+    if (d < new Date(base.getTime() - 60 * 86400000)) d.setFullYear(d.getFullYear() + 1);
+    return d;
+  };
+  m = new RegExp(`\\b${mon}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`).exec(t);
+  if (m) return fix(new Date(base.getFullYear(), MONTHS.indexOf(m[1]), Number(m[2])));
+  m = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${mon}`).exec(t);
+  if (m) return fix(new Date(base.getFullYear(), MONTHS.indexOf(m[2]), Number(m[1])));
+  m = /\b(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\b/.exec(t);
+  if (m) {
+    const us = /^en-us/i.test(navigator.language);
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    const [mo, d] = us ? [a, b] : [b, a];
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : base.getFullYear();
+      return m[3] ? new Date(y, mo - 1, d) : fix(new Date(y, mo - 1, d));
+    }
+  }
+  if (/\btomorrow\b/.test(t)) return new Date(base.getTime() + 86400000);
+  if (/\btoday|tonight\b/.test(t)) return base;
+  m = /\b(next\s+)?(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/.exec(t);
+  if (m) {
+    let diff = (DAYS.indexOf(m[2]) - base.getDay() + 7) % 7 || 7;
+    if (m[1]) diff += diff < 7 ? 7 : 0;
+    return new Date(base.getTime() + diff * 86400000);
+  }
+  return null;
+}
+
+function collectTodos() {
+  const done = new Set(S.course?.doneTodos || []);
+  const items = [];
+  for (const n of S.notes) {
+    const content = n.id === S.note?.id ? els.editor.value : n.content;
+    for (const line of content.split('\n')) {
+      const pin = line.includes('📌');
+      const box = /^\s*[-*+]\s+\[ \]\s+\S/.test(line);
+      if (!pin && !box) continue;
+      const text = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '').replace(/^\[[\d:]+\]\s*/, '').trim();
+      if (!text || text === '📌') continue;
+      const key = `${n.id}:${text}`;
+      const date = parseDue(text, n.date);
+      items.push({ key, text, note: n, date, done: done.has(key), box });
+    }
+  }
+  return items;
+}
+
+function renderTodoCount() {
+  if (!S.course) return;
+  const soon = Date.now() + 7 * 86400000;
+  const n = collectTodos().filter((t) => !t.done && t.date && t.date.getTime() < soon).length;
+  $('#todoCount').textContent = n ? String(n) : '';
+  $('#todoCount').title = n ? `${n} due within a week (or overdue)` : '';
+}
+
+function deadlinesDialog() {
+  if (!S.course) return;
+  const ymd = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const render = () => {
+    const items = collectTodos().sort((a, b) => Number(a.done) - Number(b.done) || (a.date ? a.date.getTime() : Infinity) - (b.date ? b.date.getTime() : Infinity));
+    const startOfToday = new Date(new Date().toDateString()).getTime();
+    const rel = (d) => {
+      const days = Math.round((d.getTime() - startOfToday) / 86400000);
+      if (days < 0) return `<span class="due over">overdue ${-days}d</span>`;
+      if (days === 0) return '<span class="due soon">today</span>';
+      if (days === 1) return '<span class="due soon">tomorrow</span>';
+      return `<span class="due ${days <= 7 ? 'soon' : ''}">${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${days}d</span>`;
+    };
+    $('#todoList').innerHTML = items.length
+      ? items
+          .map((t, i) => {
+            const cal = t.date
+              ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${S.course.name}: ${t.text.replace(/📌/g, '').trim()}`.slice(0, 200))}&dates=${ymd(t.date)}/${ymd(new Date(t.date.getTime() + 86400000))}&details=${encodeURIComponent(`From lecture "${t.note.title}" (${t.note.date || ''}) in Class Notes.`)}`
+              : '';
+            return `<div class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''} /><span class="md txt">${renderMarkdown(t.text).replace(/^<p>|<\/p>\s*$/g, '')}</span>${t.date ? rel(t.date) : ''}<button class="link" data-go="${t.note.id}" title="Open lecture">${esc(t.note.title)}</button>${cal ? `<a href="${cal}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>` : ''}</div>`;
+          })
+          .join('')
+      : '<p class="hint">Nothing yet. In your notes, press <kbd>Alt A</kbd> to mark a line 📌 (e.g. "📌 Problem set 3 due Mar 14"), or add a checkbox <code>- [ ] read chapter 4</code>. They show up here, with dates detected automatically.</p>';
+    $$('#todoList [data-i]').forEach(
+      (cb) =>
+        (cb.onchange = async () => {
+          const t = items[Number(cb.dataset.i)];
+          const done = new Set(S.course.doneTodos || []);
+          if (cb.checked) done.add(t.key);
+          else done.delete(t.key);
+          S.course.doneTodos = [...done];
+          await store.put('courses', S.course);
+          renderTodoCount();
+          render();
+        }),
+    );
+    $$('#todoList [data-go]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          closeModal();
+          openNote(b.dataset.go);
+        }),
+    );
+  };
+  openModal(`<h2>📌 Deadlines &amp; to-dos · ${esc(S.course.name)} <button class="icon-btn" data-close>✕</button></h2>
+    <p class="hint">Collected from 📌 lines and unchecked <code>- [ ]</code> boxes in all lectures. Tick to mark done; 📅 adds it to Google Calendar.</p>
+    <div id="todoList" class="todo-list"></div>`);
+  render();
+}
+
+// ---------- Focus timer (Pomodoro) ----------
+
+const pomo = {
+  phase: 'work',
+  running: false,
+  endAt: 0,
+  left: null,
+  rounds: 0,
+  dur() {
+    const s = getSettings();
+    return (this.phase === 'work' ? s.pomodoroWork : s.pomodoroBreak) * 60000;
+  },
+  toggle() {
+    if (this.running) {
+      this.left = this.endAt - Date.now();
+      this.running = false;
+    } else {
+      this.endAt = Date.now() + (this.left ?? this.dur());
+      this.left = null;
+      this.running = true;
+      if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
+    }
+    this.render();
+  },
+  reset() {
+    Object.assign(this, { running: false, phase: 'work', left: null });
+    this.render();
+  },
+  tick() {
+    if (!this.running) return;
+    if (Date.now() >= this.endAt) {
+      if (this.phase === 'work') this.rounds++;
+      this.phase = this.phase === 'work' ? 'break' : 'work';
+      this.endAt = Date.now() + this.dur();
+      const msg = this.phase === 'break' ? `🍅 Focus block ${this.rounds} done. Take a ${getSettings().pomodoroBreak}-minute break.` : '⏰ Break over. Back to it!';
+      toast(msg, { ms: 8000 });
+      chime();
+      try {
+        if (document.hidden && window.Notification?.permission === 'granted') new Notification('Class Notes', { body: msg });
+      } catch {}
+    }
+    this.render();
+  },
+  render() {
+    const ms = this.running ? this.endAt - Date.now() : this.left ?? this.dur();
+    $('#pomoTime').textContent = fmtClock(ms);
+    $('#pomoBtn').classList.toggle('running', this.running);
+    $('#pomoBtn').classList.toggle('brk', this.phase === 'break');
+    $('#pomoPhase').textContent = this.running || this.left != null ? (this.phase === 'work' ? `focus${this.rounds ? ` · ${this.rounds} done` : ''}` : 'break') : '';
+    $('#pomoReset').hidden = !(this.running || this.left != null || this.rounds);
+  },
+  wire() {
+    $('#pomoBtn').onclick = () => this.toggle();
+    $('#pomoReset').onclick = () => this.reset();
+    setInterval(() => this.tick(), 1000);
+    this.render();
+  },
+};
+
+function chime() {
+  try {
+    const ctx = new AudioContext();
+    [660, 880].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + i * 0.25 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.25 + 0.4);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.25);
+      o.stop(ctx.currentTime + i * 0.25 + 0.45);
+    });
+    setTimeout(() => ctx.close(), 1500);
+  } catch {}
 }
 
 // ---------- Panel tabs & layout ----------
@@ -1536,6 +2577,7 @@ function welcome() {
 function switchTab(tab) {
   setSettings({ rightTab: tab });
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  if (tab === 'live') $('.tabs [data-tab=live]').classList.remove('dot');
   $$('.panel .tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   if (getSettings().focusMode) toggleFocus(false);
 }
@@ -1598,6 +2640,13 @@ function wire() {
     renderTranscript();
   };
   $('#genCardsBtn').onclick = generateCards;
+  $('#studyBtn').onclick = studyHub;
+  $('#deadlinesBtn').onclick = deadlinesDialog;
+  $$('#modeSeg button').forEach((b) => (b.onclick = () => setAiMode(b.dataset.mode)));
+  wireLive();
+  wireInk();
+  wireRecordings();
+  pomo.wire();
   $('#extractCardsBtn').onclick = extractDefCards;
   els.title.oninput = onEdit;
   els.date.onchange = onEdit;
@@ -1650,6 +2699,7 @@ function wire() {
     } else if (a === 'history') historyDialog();
     else if (a === 'delete') {
       if (!confirm(`Delete "${S.note.title}"? This cannot be undone.`)) return;
+      for (const a of await store.byNote('audio', S.note.id)) await store.del('audio', a.id);
       await store.del('notes', S.note.id);
       S.notes = S.notes.filter((n) => n.id !== S.note.id);
       S.note = null;
@@ -1706,6 +2756,7 @@ function wire() {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (els.modal.open && !(mod && k === 's')) return;
+    if (getSettings().viewMode === 'draw' && inkKeys(e, mod, k)) return;
     if (mod && !e.shiftKey && !e.altKey && k === 'k') {
       e.preventDefault();
       focusAsk();
@@ -1739,8 +2790,8 @@ function wire() {
       toggleMic();
     } else if (mod && e.shiftKey && k === 'p') {
       e.preventDefault();
-      const order = ['edit', 'split', 'preview'];
-      setView(order[(order.indexOf(getSettings().viewMode) + 1) % 3]);
+      const order = ['edit', 'split', 'preview', 'draw'];
+      setView(order[(order.indexOf(getSettings().viewMode) + 1) % order.length]);
     } else if (mod && e.shiftKey && k === 'f') {
       e.preventDefault();
       if (window.innerWidth < 1100) els.app.classList.add('show-sidebar');
@@ -1749,9 +2800,22 @@ function wire() {
     } else if (mod && !e.shiftKey && !e.altKey && k === 's') {
       e.preventDefault();
       saveNow().then(() => (S.note?.driveFileId ? saveToDrive() : toast('Saved')));
-    } else if (e.altKey && !mod && /^Digit[1-4]$/.test(e.code)) {
+    } else if (e.altKey && !mod && /^Digit[1-5]$/.test(e.code)) {
       e.preventDefault();
-      switchTab(['ask', 'transcript', 'review', 'sources'][Number(e.code.slice(-1)) - 1]);
+      switchTab(['ask', 'live', 'transcript', 'review', 'sources'][Number(e.code.slice(-1)) - 1]);
+    } else if (mod && e.altKey && e.code === 'KeyP') {
+      e.preventDefault();
+      playCurrentLine();
+    } else if (mod && e.altKey && e.code === 'KeyL') {
+      e.preventDefault();
+      runLive({ manual: true });
+    } else if (mod && e.altKey && e.code === 'KeyO') {
+      e.preventDefault();
+      setAiMode(aiMode() === 'closed' ? 'open' : 'closed');
+      toast(`Assistant: ${AI_MODES[aiMode()].label} – ${AI_MODES[aiMode()].hint}`);
+    } else if (mod && e.altKey && e.code === 'KeyD') {
+      e.preventDefault();
+      setView(getSettings().viewMode === 'draw' ? S.prevView || 'edit' : (S.prevView = getSettings().viewMode, 'draw'));
     } else if (e.key === 'Escape') {
       els.citePop.hidden = true;
     }
@@ -1761,6 +2825,7 @@ function wire() {
     if (S.note) {
       scheduleSave.flush();
     }
+    if (inkDirty) inkSave.flush();
   });
   document.addEventListener('visibilitychange', () => document.hidden && saveNow());
 }
@@ -1775,6 +2840,8 @@ async function init() {
   setStyle(s.answerStyle);
   switchTab(s.rightTab || 'ask');
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  setInterval(liveTick, 15000);
   await loadCourses();
   renderCourses();
   if (!S.courses.length) return welcome();

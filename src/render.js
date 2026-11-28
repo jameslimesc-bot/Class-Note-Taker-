@@ -29,7 +29,7 @@ export function renderMarkdown(text, { cites = [] } = {}) {
   html = html.replace(/⟦(\d+)⟧/g, (_, n) => {
     const c = cites.find((x) => x.n === Number(n));
     const tip = c ? `${c.name}${c.where ? ' · ' + c.where : ''}` : 'source';
-    return `<button class="cite" data-cite="${n}" title="${esc(tip)}">${n}</button>`;
+    return `<button class="cite${c?.web ? ' web' : ''}" data-cite="${n}" title="${esc(tip)}">${c?.web ? '🌐' : ''}${n}</button>`;
   });
   return html;
 }
@@ -40,6 +40,7 @@ export function plainWithCites(text, cites = []) {
     .replace(/(⟦(\d+)⟧)(\s*⟦\2⟧)+/g, '$1')
     .replace(/⟦(\d+)⟧/g, (_, n) => {
       const c = cites.find((x) => x.n === Number(n));
-      return c ? ` *[${c.name}${c.where ? ', ' + c.where : ''}]*` : '';
+      if (!c) return '';
+      return c.web ? ` *([${c.name}](${c.url}))*` : ` *[${c.name}${c.where ? ', ' + c.where : ''}]*`;
     });
 }

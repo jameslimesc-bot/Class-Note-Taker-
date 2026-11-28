@@ -1,7 +1,9 @@
 // Tiny IndexedDB wrapper. All of your notes, sources and flashcards live in this browser.
 const DB_NAME = 'class-note-taker';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+// Stores included in the JSON backup. Audio recordings ('audio') are large blobs and are kept out of it.
 const STORES = ['courses', 'sources', 'notes', 'cards'];
+const ALL_STORES = [...STORES, 'audio'];
 
 let dbPromise;
 function db() {
@@ -10,10 +12,11 @@ function db() {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const d = req.result;
-        for (const name of STORES) {
+        for (const name of ALL_STORES) {
           if (!d.objectStoreNames.contains(name)) {
             const s = d.createObjectStore(name, { keyPath: 'id' });
             if (name !== 'courses') s.createIndex('courseId', 'courseId');
+            if (name === 'audio') s.createIndex('noteId', 'noteId');
           }
         }
       };
@@ -53,6 +56,8 @@ export const store = {
   all: (name) => tx(name, 'readonly', (s) => wrap(s.getAll())),
   byCourse: (name, courseId) =>
     tx(name, 'readonly', (s) => wrap(s.index('courseId').getAll(courseId))),
+  byNote: (name, noteId) =>
+    tx(name, 'readonly', (s) => wrap(s.index('noteId').getAll(noteId))),
   put: (name, obj) => tx(name, 'readwrite', (s) => wrap(s.put(obj))).then(() => obj),
   del: (name, id) => tx(name, 'readwrite', (s) => wrap(s.delete(id))),
   clear: (name) => tx(name, 'readwrite', (s) => wrap(s.clear())),
