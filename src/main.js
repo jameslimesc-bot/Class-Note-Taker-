@@ -124,6 +124,8 @@ function applyAppearance() {
     if (w) document.documentElement.style.setProperty('--panel-w', w);
   } catch {}
   els.app.classList.toggle('focus', !!s.focusMode);
+  els.app.classList.toggle('no-panel', !!s.panelHidden);
+  $('#panelToggle').classList.toggle('on', !s.panelHidden);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyAppearance);
 
@@ -1606,6 +1608,7 @@ function shortcutsDialog() {
     ['Ctrl Shift P', 'Cycle Write / Split / Read view'],
     ['Ctrl \\', 'Focus mode (hide everything but notes)'],
     ['Ctrl Alt B', 'Toggle sidebar'],
+    ['Ctrl Alt J', 'Show / hide the assistant panel'],
     ['Ctrl Shift F', 'Search notes'],
     ['Alt 1–5', 'Switch panel tab: Ask, Live, Audio, Review, Sources'],
     ['Ctrl S', 'Save now (and to Drive if linked)'],
@@ -2578,6 +2581,7 @@ function switchTab(tab) {
   setSettings({ rightTab: tab });
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   if (tab === 'live') $('.tabs [data-tab=live]').classList.remove('dot');
+  if (getSettings().panelHidden) togglePanel(false);
   $$('.panel .tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   if (getSettings().focusMode) toggleFocus(false);
 }
@@ -2586,6 +2590,13 @@ function toggleFocus(force) {
   const on = force === undefined ? !getSettings().focusMode : force;
   setSettings({ focusMode: on });
   els.app.classList.toggle('focus', on);
+}
+
+function togglePanel(force) {
+  const hidden = force === undefined ? !getSettings().panelHidden : !force;
+  setSettings({ panelHidden: hidden });
+  applyAppearance();
+  if (!hidden && getSettings().focusMode) toggleFocus(false);
 }
 
 function toggleSidebar() {
@@ -2599,7 +2610,7 @@ function toggleSidebar() {
     r.setPointerCapture(e.pointerId);
     r.classList.add('drag');
     const move = (ev) => {
-      const w = Math.min(Math.max(window.innerWidth - ev.clientX, 300), window.innerWidth * 0.6);
+      const w = Math.min(Math.max(window.innerWidth - ev.clientX, 300), window.innerWidth * 0.5);
       document.documentElement.style.setProperty('--panel-w', `${w}px`);
     };
     const up = () => {
@@ -2627,6 +2638,10 @@ function wire() {
   $('#cardsBtn').onclick = flashcardsDialog;
   $('#sidebarToggle').onclick = toggleSidebar;
   $('#focusBtn').onclick = () => toggleFocus();
+  $('#panelToggle').onclick = () => togglePanel();
+  $('#sideScrim').onclick = () => els.app.classList.remove('show-sidebar');
+  // Moving between window sizes: don't leave the drawer open or a stale layout behind.
+  matchMedia('(max-width: 1100px)').addEventListener?.('change', () => els.app.classList.remove('show-sidebar', 'no-sidebar'));
   $('#classBtn').onclick = () => toggleClass();
   $('#micBtn').onclick = toggleMic;
   $('#micBtn2').onclick = toggleMic;
@@ -2776,6 +2791,9 @@ function wire() {
     } else if (mod && (e.key === '\\' || e.code === 'Backslash')) {
       e.preventDefault();
       toggleFocus();
+    } else if (mod && e.altKey && e.code === 'KeyJ') {
+      e.preventDefault();
+      togglePanel();
     } else if (mod && e.altKey && e.code === 'KeyB') {
       e.preventDefault();
       toggleSidebar();

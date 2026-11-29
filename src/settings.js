@@ -20,6 +20,7 @@ export const DEFAULTS = {
   viewMode: 'edit', // edit | split | preview
   rightTab: 'ask',
   focusMode: false,
+  panelHidden: false,
   aiMode: 'open', // default for new courses: closed (course material only) | open (plus general knowledge)
   webSearch: false, // in Open mode, also let the assistant search the web
   recordAudio: true, // record lecture audio alongside the live transcript

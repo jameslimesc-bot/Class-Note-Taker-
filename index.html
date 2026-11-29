@@ -13,6 +13,7 @@
   </head>
   <body>
     <div id="app" class="app">
+      <div class="side-scrim" id="sideScrim"></div>
       <aside id="sidebar" class="sidebar">
         <div class="brand"><span>📓</span> Class Notes</div>
         <div class="course-row">
@@ -55,6 +56,8 @@
             <button data-view="preview" title="Preview (Ctrl+Shift+P)">Read</button>
             <button data-view="draw" title="Freehand: handwrite, draw, annotate slides">✏️ Draw</button>
           </div>
+          <div class="head-tools">
+          <button id="panelToggle" class="icon-btn" title="Show / hide the assistant panel (Ctrl+Alt+J)">◨</button>
           <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)">⤢</button>
           <div class="menu-wrap">
             <button id="moreBtn" class="icon-btn" title="More">⋯</button>
@@ -67,6 +70,7 @@
               <hr />
               <button data-act="delete" class="danger">🗑️ Delete lecture</button>
             </div>
+          </div>
           </div>
         </header>
         <div class="toolbar" id="toolbar">

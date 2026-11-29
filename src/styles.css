@@ -75,11 +75,27 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid va
 .hint { color: var(--muted); font-size: 12.5px; margin: 6px 0; }
 
 /* ---------- Layout ---------- */
-.app { display: grid; grid-template-columns: 250px minmax(0, 1fr) 6px var(--panel-w); height: 100vh; }
-.app.no-sidebar { grid-template-columns: 0 minmax(0, 1fr) 6px var(--panel-w); }
+/* Each region is pinned to a named area, so hiding one never shifts the others into the wrong column. */
+.app {
+  --side-w: 250px;
+  --panel-col: clamp(300px, var(--panel-w), 50vw);
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) 6px var(--panel-col);
+  grid-template-areas: 'side main rz panel';
+  height: 100vh;
+  height: 100dvh;
+}
+.sidebar { grid-area: side; }
+.main { grid-area: main; }
+.resizer { grid-area: rz; }
+.panel { grid-area: panel; }
+.app.no-sidebar { --side-w: 0px; }
 .app.no-sidebar .sidebar { display: none; }
+.app.no-panel { grid-template-columns: var(--side-w) minmax(0, 1fr) 0 0; }
+.app.no-panel .panel, .app.no-panel .resizer { display: none; }
 .app.focus { grid-template-columns: 0 minmax(0, 1fr) 0 0; }
 .app.focus .sidebar, .app.focus .panel, .app.focus .resizer { display: none; }
+.side-scrim { display: none; }
 .app.focus .editor-wrap { max-width: 860px; margin: 0 auto; width: 100%; }
 
 .sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; }
@@ -97,8 +113,10 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid va
 .side-foot { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
-.note-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.title-wrap { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 180px; }
+.note-head { display: flex; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.title-wrap { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.head-tools { display: flex; align-items: center; gap: 4px; }
+#panelToggle.on { background: var(--accent-soft); color: var(--accent); }
 .note-title { flex: 1; min-width: 0; font-size: 19px; font-weight: 700; border: none !important; background: transparent !important; padding: 4px 2px !important; }
 .note-date { border: none; background: transparent; color: var(--muted); font-size: 13px; }
 .class-controls { display: flex; align-items: center; gap: 6px; }
@@ -380,19 +398,25 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid va
 .due.over { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); color: var(--danger); }
 
 /* ---------- Responsive ---------- */
+/* Medium windows: the sidebar becomes a slide-over drawer and the panel narrows. */
 @media (max-width: 1100px) {
-  .app { grid-template-columns: 0 minmax(0, 1fr) 0 min(var(--panel-w), 380px); }
+  .app { --side-w: 0px; --panel-col: clamp(280px, var(--panel-w), 40vw); grid-template-columns: 0 minmax(0, 1fr) 0 var(--panel-col); }
+  .app.no-panel { grid-template-columns: 0 minmax(0, 1fr) 0 0; }
   .app .sidebar { display: none; }
-  .app.show-sidebar { grid-template-columns: 240px minmax(0, 1fr) 0 min(var(--panel-w), 360px); }
-  .app.show-sidebar .sidebar { display: flex; }
+  .app.show-sidebar .sidebar { display: flex; position: fixed; inset: 0 auto 0 0; width: min(280px, 85vw); z-index: 50; box-shadow: var(--shadow); }
+  .app.show-sidebar .side-scrim { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 20, 0.35); }
   .resizer { display: none; }
+  .seg button { padding: 4px 8px; }
 }
+/* Phones: notes on top, assistant panel below (or hidden with the panel button). */
 @media (max-width: 760px) {
   body { overflow: auto; }
   .app { display: flex; flex-direction: column; height: auto; min-height: 100vh; }
   .main { min-height: 70vh; }
   .panel { min-height: 60vh; border-top: 1px solid var(--border); }
-  .app.show-sidebar .sidebar { display: flex; }
+  .note-title { font-size: 17px; }
+  .class-btn { padding: 5px 8px; }
+  .tabs button { font-size: 12px; }
   #editor { padding: 14px 16px 30vh; min-height: 60vh; }
   .note-head { padding: 6px 10px; }
   .study-grid { grid-template-columns: 1fr; }
