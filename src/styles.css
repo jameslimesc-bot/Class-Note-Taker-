@@ -124,6 +124,7 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid va
 .class-btn.running { background: var(--live); color: #fff; border-color: var(--live); }
 .timer { font: 600 14px ui-monospace, monospace; color: var(--muted); min-width: 52px; }
 .timer.running { color: var(--live); }
+.side-foot kbd { margin-left: 6px; opacity: 0.7; }
 #micBtn.on, #micBtn2.on { background: var(--live); color: #fff; border-color: var(--live); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 25%, transparent); } }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }

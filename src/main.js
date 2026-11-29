@@ -112,6 +112,12 @@ function applyAppearance() {
   const s = getSettings();
   const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#181a21' : '#4f46e5');
+  const tb = document.getElementById('themeBtn');
+  if (tb) tb.innerHTML = dark ? '☀️ Light mode <kbd>Ctrl Alt T</kbd>' : '🌙 Dark mode <kbd>Ctrl Alt T</kbd>';
+  try {
+    ink.redraw(); // paper lines and ink colors follow the theme
+  } catch {}
   document.documentElement.style.setProperty('--editor-size', `${s.fontSize}px`);
   const fonts = {
     sans: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
@@ -462,8 +468,9 @@ function toggleMic() {
   }
   S.transcriber = new LiveTranscriber({
     lang: getSettings().speechLang,
-    onFinal: (text) => {
-      note.transcript.push({ at: Date.now(), clock: fmtClock(elapsed()), text });
+    onFinal: (text, meta = {}) => {
+      const start = meta.startedAt || Date.now() - 3000;
+      note.transcript.push({ at: Date.now(), start, clock: fmtClock(Math.max(0, elapsed() - (Date.now() - start))), text });
       persistNote();
       if (S.note === note) appendTranscriptLine(note.transcript[note.transcript.length - 1]);
       $('#liveCaption').textContent = text;
@@ -479,7 +486,7 @@ function toggleMic() {
         stopMic();
       } else if (state === 'error') {
         console.warn('Speech error', detail);
-        if (detail === 'network') toast('Speech recognition lost its connection; retrying…');
+        if (detail === 'network') toast('Speech recognition lost its connection; retrying… (the audio recording keeps going)');
       }
       if (on) renderMicState(true);
     },
@@ -514,7 +521,7 @@ function appendTranscriptLine(t) {
   const line = h(`<div class="line" title="Click to add to notes"><button class="ts" title="Play from here">${esc(t.clock)}</button><span>${esc(t.text)}</span></div>`);
   line.onclick = (e) => {
     if (e.target.closest('.ts')) {
-      if (!playWall(t.at - 6000)) toast('No recording covers this moment.');
+      if (!playWall(t.start ? t.start - 1500 : t.at - 6000)) toast('No recording covers this moment.');
       return;
     }
     editor.insertBlock(`> 🎙️ [${t.clock}] ${t.text}`);
@@ -1605,10 +1612,11 @@ function shortcutsDialog() {
     ['Ctrl Alt D', 'Draw view (freehand) ⇄ back'],
     ['P · H · E · V', 'In Draw view: pen · highlighter · eraser · move images'],
     ['Ctrl Alt N', 'New lecture'],
-    ['Ctrl Shift P', 'Cycle Write / Split / Read view'],
+    ['Ctrl Shift P', 'Cycle Write / Split / Read / Draw view'],
     ['Ctrl \\', 'Focus mode (hide everything but notes)'],
     ['Ctrl Alt B', 'Toggle sidebar'],
     ['Ctrl Alt J', 'Show / hide the assistant panel'],
+    ['Ctrl Alt T', 'Dark mode on / off'],
     ['Ctrl Shift F', 'Search notes'],
     ['Alt 1–5', 'Switch panel tab: Ask, Live, Audio, Review, Sources'],
     ['Ctrl S', 'Save now (and to Drive if linked)'],
@@ -2592,6 +2600,11 @@ function toggleFocus(force) {
   els.app.classList.toggle('focus', on);
 }
 
+function toggleTheme() {
+  setSettings({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
+  applyAppearance();
+}
+
 function togglePanel(force) {
   const hidden = force === undefined ? !getSettings().panelHidden : !force;
   setSettings({ panelHidden: hidden });
@@ -2639,6 +2652,7 @@ function wire() {
   $('#sidebarToggle').onclick = toggleSidebar;
   $('#focusBtn').onclick = () => toggleFocus();
   $('#panelToggle').onclick = () => togglePanel();
+  $('#themeBtn').onclick = toggleTheme;
   $('#sideScrim').onclick = () => els.app.classList.remove('show-sidebar');
   // Moving between window sizes: don't leave the drawer open or a stale layout behind.
   matchMedia('(max-width: 1100px)').addEventListener?.('change', () => els.app.classList.remove('show-sidebar', 'no-sidebar'));
@@ -2791,6 +2805,9 @@ function wire() {
     } else if (mod && (e.key === '\\' || e.code === 'Backslash')) {
       e.preventDefault();
       toggleFocus();
+    } else if (mod && e.altKey && e.code === 'KeyT') {
+      e.preventDefault();
+      toggleTheme();
     } else if (mod && e.altKey && e.code === 'KeyJ') {
       e.preventDefault();
       togglePanel();

@@ -33,6 +33,7 @@
             <span id="pomoPhase" class="muted"></span>
             <button id="pomoReset" class="icon-btn" title="Reset timer" hidden>↺</button>
           </div>
+          <button id="themeBtn" class="ghost wide">🌙 Dark mode</button>
           <button id="settingsBtn" class="ghost wide">⚙️ Settings</button>
           <button id="helpBtn" class="ghost wide">⌨️ Shortcuts <kbd>Ctrl /</kbd></button>
         </div>
@@ -51,9 +52,9 @@
             <button id="micBtn" class="icon-btn" title="Record + live transcript (Ctrl+Alt+M)">🎙️</button>
           </div>
           <div class="seg" role="group" aria-label="View">
-            <button data-view="edit" title="Write">Write</button>
-            <button data-view="split" title="Write + preview">Split</button>
-            <button data-view="preview" title="Preview (Ctrl+Shift+P)">Read</button>
+            <button data-view="edit" title="Write: just your typed notes (plain Markdown text), fastest for typing in class">Write</button>
+            <button data-view="split" title="Split: typing on the left, the formatted version on the right">Split</button>
+            <button data-view="preview" title="Read: the formatted version only (headings, math, checkboxes, clickable ▶ timestamps). Ctrl+Shift+P cycles views">Read</button>
             <button data-view="draw" title="Freehand: handwrite, draw, annotate slides">✏️ Draw</button>
           </div>
           <div class="head-tools">
@@ -138,7 +139,7 @@ Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  m
       <aside id="panel" class="panel">
         <nav class="tabs" role="tablist">
           <button data-tab="ask" role="tab">💬 Ask</button>
-          <button data-tab="live" role="tab">✨ Live</button>
+          <button data-tab="live" role="tab" title="Live summary: the AI summarizes the lecture every few minutes while you record">✨ Live</button>
           <button data-tab="transcript" role="tab">🎙️ Audio</button>
           <button data-tab="review" role="tab">🧠 Review</button>
           <button data-tab="sources" role="tab">📚 Sources</button>
