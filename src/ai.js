@@ -160,6 +160,10 @@ function liveContext({ note, transcript, selection }) {
     const c = note.content;
     parts.push(`<my_notes title="${(note.title || 'Untitled').replace(/"/g, "'")}">\n${c.length > 8000 ? '…' + c.slice(-8000) : c}\n</my_notes>`);
   }
+  if (note?.aiNotes?.trim()) {
+    const c = note.aiNotes;
+    parts.push(`<ai_live_notes note="written live from the transcript, possibly edited by the student">\n${c.length > 6000 ? '…' + c.slice(-6000) : c}\n</ai_live_notes>`);
+  }
   if (transcript?.length) {
     const cutoff = Date.now() - minutes * 60000;
     const recent = transcript.filter((t) => t.at >= cutoff);
@@ -543,13 +547,52 @@ export async function liveSummary({ course, sources, note, transcript, sinceAt, 
   return structured({ course, content, schema, effort: 'low', what: 'the live summary', signal });
 }
 
+// ---------- AI live notes (written into the notes page as the lecture happens) ----------
+
+/**
+ * Write the next part of the lecture notes from the newest transcript lines.
+ * Returns only the Markdown to append; the existing notes (including the student's edits) are never rewritten.
+ */
+export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', onUpdate, signal }) {
+  const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')}`;
+  const ctx = sourceContext(sources, query, focusIds, { k: 8 });
+  const content = [...ctx.blocks];
+  const parts = [];
+  parts.push(`<notes_so_far>\n${existing.trim() ? (existing.length > 9000 ? '…' + existing.slice(-9000) : existing) : '(empty: this is the start of the lecture)'}\n</notes_so_far>`);
+  if (note?.content?.trim()) parts.push(`<student_own_notes>\n${note.content.slice(-3000)}\n</student_own_notes>`);
+  parts.push(`<new_transcript>\n${fresh.map((t) => `[${t.clock}] ${t.text}`).join('\n')}\n</new_transcript>`);
+  content.push(block(parts.join('\n')));
+  content.push(
+    block(
+      `${modeText(aiMode)}
+
+You are writing the student's lecture notes LIVE, a minute or so behind the lecturer, from a speech-recognition transcript. <notes_so_far> is the notes document as it stands; the student may have edited it, and their edits are authoritative: keep their structure and wording, never repeat or contradict them.
+
+Write ONLY the Markdown to append to the end of <notes_so_far>, covering what is said in <new_transcript>. No preamble, no closing remarks, and do not repeat anything already in the notes.
+
+Format like excellent study notes, not a transcript:
+- If the lecturer is still on the topic of the last heading, continue with bullets and no new heading. When a new topic starts, add "## Topic name [mm:ss]" using the transcript time where it starts.
+- Short bullets, with nested bullets for details, steps and examples ("e.g. …"). Merge repetition; drop filler, jokes and housekeeping.
+- **Bold** key terms. Write a definition as its own bullet "term :: definition" (these become flashcards).
+- Math and formulas in LaTeX ($…$ inline, $$…$$ display).
+- Start a bullet with ⭐ for things the lecturer stresses as important or examinable, 📌 for assignments, deadlines or exam info, and ❓ where the transcript is too garbled to be sure.
+- Fix obvious speech-recognition errors using the course material and context.
+- Only note what the lecturer actually said.${aiMode === 'closed' ? '' : ' If one short clarification would really help, you may add it marked *(added)*.'}
+
+If nothing substantive was said (silence, small talk, logistics already noted), output exactly: (nothing new)`,
+    ),
+  );
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 8000 });
+  return streamAnswer(params, ctx.map, { onUpdate, signal });
+}
+
 // ---------- Study hub (works across many lectures) ----------
 
 function lecturesBlock(notes, budget = 160000) {
   const per = Math.max(3000, Math.floor(budget / Math.max(1, notes.length)));
   return notes
     .map((n) => {
-      const c = n.content || '';
+      const c = (n.content || '') + (n.aiNotes?.trim() ? `\n\n(AI live notes)\n${n.aiNotes}` : '');
       const extra = (n.liveSummaries || []).map((x) => x.summary.join(' ')).join(' ');
       return `<lecture title="${(n.title || 'Untitled').replace(/"/g, "'")}" date="${n.date || ''}">\n${c.length > per ? c.slice(0, per) + '\n…' : c}${extra ? `\n(live summary: ${extra.slice(0, 1500)})` : ''}\n</lecture>`;
     })

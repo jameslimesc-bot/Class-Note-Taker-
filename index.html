@@ -55,6 +55,7 @@
             <button data-view="edit" title="Write: just your typed notes (plain Markdown text), fastest for typing in class">Write</button>
             <button data-view="split" title="Split: typing on the left, the formatted version on the right">Split</button>
             <button data-view="preview" title="Read: the formatted version only (headings, math, checkboxes, clickable ▶ timestamps). Ctrl+Shift+P cycles views">Read</button>
+            <button data-view="ai" title="AI notes: your notes on the left, notes the AI writes live from the transcript on the right (you can edit them)">✨ AI notes</button>
             <button data-view="draw" title="Freehand: handwrite, draw, annotate slides">✏️ Draw</button>
           </div>
           <div class="head-tools">
@@ -97,6 +98,35 @@
 Tips:  - bullets continue automatically   ·   Ctrl+;  timestamp   ·   Alt+Q  mark something confusing
        Ctrl+K  ask the assistant         ·   Ctrl+E  explain the current line   ·   term :: definition  becomes a flashcard"></textarea>
           <div id="preview" class="md preview"></div>
+          <div id="aiPane" class="ai-pane">
+            <div class="ai-bar">
+              <b>✨ AI live notes</b>
+              <span id="aiStatus" class="muted ai-status"></span>
+              <span class="grow"></span>
+              <div class="seg small" id="aiViewSeg" title="Formatted view, or edit the Markdown">
+                <button data-aiview="read">Formatted</button>
+                <button data-aiview="edit">✎ Edit</button>
+              </div>
+              <label class="inline-check" title="Write notes automatically while 🎙️ transcribes"><input type="checkbox" id="aiAuto" /> auto</label>
+              <button id="aiNow" class="icon-btn" title="Update now from the newest transcript (Ctrl+Alt+I)">⟳</button>
+              <button id="aiWide" class="icon-btn" title="Show only the AI notes (hide my notes column)">⇔</button>
+              <div class="menu-wrap">
+                <button id="aiMore" class="icon-btn" title="More">⋯</button>
+                <div id="aiMenu" class="menu" hidden>
+                  <button data-ai="copy">↳ Copy all into my notes</button>
+                  <button data-ai="replace">⇄ Use as my notes (replace)</button>
+                  <button data-ai="redo">↻ Rewrite from the full transcript</button>
+                  <hr />
+                  <button data-ai="clear" class="danger">🗑️ Clear AI notes</button>
+                </div>
+              </div>
+            </div>
+            <div class="ai-body" id="aiBody">
+              <div id="aiRead" class="md ai-read"></div>
+              <textarea id="aiEdit" class="ai-edit" spellcheck="true" hidden></textarea>
+              <div id="aiPending" class="md ai-pending" hidden></div>
+            </div>
+          </div>
           <div id="inkWrap" class="ink-wrap">
             <div class="ink-bar" id="inkBar">
               <div class="seg" id="inkTools">

@@ -3,7 +3,7 @@ import { store, uid, exportAll, importAll } from './store.js';
 import { getSettings, setSettings, MODELS } from './settings.js';
 import { createEditor } from './editor.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
-import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES } from './ai.js';
+import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES } from './ai.js';
 import { LiveTranscriber, speechSupported } from './speech.js';
 import { AudioRecorder, recordingSupported } from './recorder.js';
 import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
@@ -231,7 +231,7 @@ function sortNotes() {
 function renderNoteList() {
   const q = $('#noteSearch').value.trim().toLowerCase();
   const list = $('#noteList');
-  const items = S.notes.filter((n) => !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q));
+  const items = S.notes.filter((n) => !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q) || (n.aiNotes || '').toLowerCase().includes(q));
   list.innerHTML = items.length
     ? ''
     : `<li class="muted" style="cursor:default">${q ? 'No matches.' : 'No lectures yet.'}</li>`;
@@ -247,7 +247,7 @@ function renderNoteList() {
     const confused = (n.content.match(/❓/g) || []).length;
     const li = h(`<li class="${S.note?.id === n.id ? 'active' : ''}" data-id="${n.id}">
       <span class="t">${esc(n.title || 'Untitled lecture')}</span>
-      <span class="d"><span>${esc(n.date || '')}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}</span>
+      <span class="d"><span>${esc(n.date || '')}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}${n.aiNotes?.trim() ? '<span title="Has AI live notes">✨</span>' : ''}</span>
       ${snip ? `<span class="snip">${snip}</span>` : ''}
     </li>`);
     li.onclick = () => openNote(n.id);
@@ -277,6 +277,8 @@ async function newNote() {
     history: [],
     liveSummaries: [],
     ink: null,
+    aiNotes: '',
+    aiNotesUntil: 0,
   };
   await store.put('notes', note);
   S.notes.unshift(note);
@@ -318,6 +320,7 @@ async function openNote(id) {
   updateCounts();
   renderMode();
   renderLive();
+  renderAiNotes();
   ink.load(n.ink ? structuredClone(n.ink) : null);
   renderInkBar();
   sketchCache = { key: null, url: null };
@@ -394,12 +397,17 @@ function setView(mode) {
   els.editorWrap.className = `editor-wrap ${mode}`;
   $$('.note-head .seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
   $('#toolbar').hidden = mode === 'draw';
+  els.editorWrap.classList.toggle('ai-only', mode === 'ai' && !!getSettings().aiOnly);
+  if (mode === 'ai') {
+    $('.note-head [data-view=ai]').classList.remove('dot');
+    renderAiNotes();
+  }
   if (mode === 'draw') {
     ink.layout();
     return;
   }
-  if (mode !== 'edit') renderPreview();
-  if (mode !== 'preview') els.editor.focus();
+  if (mode === 'split' || mode === 'preview') renderPreview();
+  if (mode !== 'preview' && !(mode === 'ai' && getSettings().aiOnly)) els.editor.focus();
 }
 
 // ---------- Class timer ----------
@@ -501,8 +509,12 @@ function toggleMic() {
 }
 function stopMic() {
   if (!micOn()) return;
+  const note = S.note;
+  const hadTranscript = !!S.transcriber;
   S.transcriber?.stop();
   S.transcriber = null;
+  // Write up whatever the lecturer said since the last AI-notes update.
+  if (hadTranscript && note && getSettings().aiNotesAuto) setTimeout(() => runAiNotes({ note, minWords: 5 }), 300);
   stopRecorder();
   renderMicState(false);
   $('#interim').textContent = '';
@@ -1211,7 +1223,7 @@ async function saveToDrive({ quiet = false } = {}) {
       await drive.connect();
     }
     await saveNow();
-    const args = { title: `${n.date || ''} ${n.title}`.trim(), markdown: n.content, courseName: S.course.name, fileId: n.driveFileId };
+    const args = { title: `${n.date || ''} ${n.title}`.trim(), markdown: fullMarkdown(n), courseName: S.course.name, fileId: n.driveFileId };
     let r;
     try {
       r = await drive.saveNoteToDrive(args);
@@ -1280,6 +1292,9 @@ function settingsDialog() {
       </fieldset>
       <fieldset><legend>Lecture capture</legend>
         <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when I press 🎙️ (saved on this device, replay from any timestamp)</label>
+        <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> ✨ AI live notes: write formatted notes from the transcript as the lecture happens</label>
+        <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
+          <input type="number" name="aiNotesEvery" min="20" max="600" step="5" value="${s.aiNotesEvery}" /></label>
         <label>Live AI summary every <small>minutes while 🎙️ is on (0 = only when I press Summarize now)</small>
           <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" /></label>
         <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
@@ -1328,6 +1343,8 @@ function settingsDialog() {
       webSearch: f.get('webSearch') === 'on',
       recordAudio: f.get('recordAudio') === 'on',
       liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
+      aiNotesAuto: f.get('aiNotesAuto') === 'on',
+      aiNotesEvery: Math.max(20, Number(f.get('aiNotesEvery')) || 45),
       penOnly: f.get('penOnly') === 'on',
       pomodoroWork: Number(f.get('pomodoroWork')) || 25,
       pomodoroBreak: Number(f.get('pomodoroBreak')) || 5,
@@ -1339,6 +1356,7 @@ function settingsDialog() {
     applyAppearance();
     renderInkBar();
     renderLive();
+    renderAiNotes();
     pomo.render();
     ink.redraw();
     closeModal();
@@ -1466,7 +1484,7 @@ function extractDefCards() {
   const re = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[\d:]+\]\s*)?(?:[⭐❓📌]\s*)?(.+?)\s+::\s+(.+)$/gmu;
   const have = new Set(S.cards.map((c) => c.front.toLowerCase()));
   const list = [];
-  for (const m of els.editor.value.matchAll(re)) {
+  for (const m of `${els.editor.value}\n${S.note?.aiNotes || ''}`.matchAll(re)) {
     const front = m[1].replace(/\*\*/g, '').trim();
     if (!have.has(front.toLowerCase())) list.push({ front, back: m[2].trim() });
   }
@@ -1608,6 +1626,7 @@ function shortcutsDialog() {
     ['Ctrl Alt M', 'Start / stop recording + live transcript'],
     ['Ctrl Alt P', 'Play the recording at the timestamp on this line'],
     ['Ctrl Alt L', 'Live summary now'],
+    ['Ctrl Alt I', 'Update the AI live notes now'],
     ['Ctrl Alt O', 'Switch assistant: Closed ⇄ Open'],
     ['Ctrl Alt D', 'Draw view (freehand) ⇄ back'],
     ['P · H · E · V', 'In Draw view: pen · highlighter · eraser · move images'],
@@ -2044,6 +2063,253 @@ function wireRecordings() {
     if (b && !playAt(Number(b.dataset.ms))) toast('No recording covers that timestamp.');
   });
 }
+
+// ---------- AI live notes (in the notes page) ----------
+
+/** The lecture's notes for export: my notes, then the AI live notes. */
+function fullMarkdown(n) {
+  const mine = n.content || '';
+  return n.aiNotes?.trim() ? `${mine.trimEnd()}\n\n---\n\n## ✨ AI live notes\n\n${n.aiNotes.trim()}\n` : mine;
+}
+
+const wordCount = (lines) => lines.reduce((a, t) => a + (t.text.match(/\S+/g) || []).length, 0);
+const persistAiNotes = debounce((note) => store.put('notes', note).then(() => S.note === note && renderNoteList()), 600);
+
+function aiVisible() {
+  return getSettings().viewMode === 'ai';
+}
+
+function renderAiNotes() {
+  const n = S.note;
+  if (!n) return;
+  const s = getSettings();
+  const view = s.aiNotesView === 'edit' ? 'edit' : 'read';
+  $$('#aiViewSeg button').forEach((b) => b.classList.toggle('active', b.dataset.aiview === view));
+  $('#aiAuto').checked = !!s.aiNotesAuto;
+  $('#aiWide').classList.toggle('on', !!s.aiOnly);
+  const read = $('#aiRead');
+  const edit = $('#aiEdit');
+  read.hidden = view !== 'read';
+  edit.hidden = view !== 'edit';
+  if (view === 'read') {
+    read.innerHTML = n.aiNotes?.trim()
+      ? renderMarkdown(n.aiNotes)
+      : `<div class="ai-placeholder"><p><b>The AI writes your lecture notes here as the class happens.</b></p>
+         <p>Press 🎙️ to record and transcribe. About every ${s.aiNotesEvery} seconds, the newest part of the lecture is turned into formatted notes: headings per topic, bullets, <b>key terms</b>, definitions (they become flashcards), formulas and ⭐ important points.</p>
+         <p>Edit anything with <b>✎ Edit</b>. The AI only ever adds to the end, so your changes are kept, and it follows your edits when it continues.</p></div>`;
+    if (S.audio.length) linkTimestamps(read);
+  } else if (edit.value !== (n.aiNotes || '')) {
+    edit.value = n.aiNotes || '';
+    autoSizeAiEdit();
+  }
+  renderAiStatus();
+}
+
+function autoSizeAiEdit() {
+  const edit = $('#aiEdit');
+  const body = $('#aiBody');
+  const top = body.scrollTop;
+  edit.style.height = 'auto';
+  edit.style.height = `${edit.scrollHeight + 4}px`;
+  body.scrollTop = top;
+}
+
+function renderAiStatus() {
+  const n = S.note;
+  const el = $('#aiStatus');
+  if (!n || !el) return;
+  el.classList.toggle('busy', !!S.aiBusy);
+  if (S.aiBusy && S.aiNote === n) return (el.textContent = '✍️ Writing…');
+  if (S.aiError) return (el.textContent = `⚠️ ${S.aiError}`);
+  const s = getSettings();
+  const fresh = n.transcript.filter((t) => t.at > (n.aiNotesUntil || 0));
+  if (!S.transcriber) {
+    el.textContent = fresh.length ? `${wordCount(fresh)} new words in the transcript · ⟳ to write them up` : n.aiNotes?.trim() ? 'Up to date' : '';
+    return;
+  }
+  if (!s.aiNotesAuto) return (el.textContent = 'Auto is off · ⟳ to update');
+  const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + s.aiNotesEvery * 1000 - Date.now()) / 1000));
+  el.textContent = `🎙️ Listening · ${wordCount(fresh)} new words${wait ? ` · next update in ${wait}s` : ''}`;
+}
+
+/** Turn the newest transcript lines into notes and append them. */
+async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite = false } = {}) {
+  if (!note || S.aiBusy) return manual && S.aiBusy && toast('The AI is already writing…');
+  if (!getSettings().anthropicKey) {
+    if (manual) toast('Add your Anthropic API key in ⚙️ Settings first.', { error: true });
+    return;
+  }
+  const since = rewrite ? 0 : note.aiNotesUntil || 0;
+  let fresh = note.transcript.filter((t) => t.at > since);
+  if (!fresh.length || wordCount(fresh) < minWords) {
+    if (manual) toast(note.transcript.length ? 'Nothing new in the transcript since the last update.' : 'No transcript yet: press 🎙️ to record and transcribe the lecture.');
+    return;
+  }
+  // Very long backlogs (e.g. rewrite) are done in chunks so each part gets proper attention.
+  if (fresh.length > 400) fresh = fresh.slice(0, 400);
+  S.aiBusy = true;
+  S.aiNote = note;
+  S.aiError = '';
+  S.aiAbort = new AbortController();
+  renderAiStatus();
+  const pending = $('#aiPending');
+  const body = $('#aiBody');
+  let raf;
+  try {
+    const r = await liveNotes({
+      course: S.course,
+      sources: S.sources,
+      note: { ...note, content: S.note === note ? els.editor.value : note.content },
+      existing: rewrite ? '' : note.aiNotes || '',
+      fresh,
+      focusIds: note.focusIds,
+      aiMode: aiMode(),
+      signal: S.aiAbort.signal,
+      onUpdate: ({ text }) => {
+        if (S.note !== note) return;
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => {
+          const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 120;
+          const show = text && !/^\(nothing new/i.test(text.trim());
+          pending.hidden = !show;
+          if (show) pending.innerHTML = renderMarkdown(text);
+          if (stick) body.scrollTop = body.scrollHeight;
+        });
+      },
+    });
+    cancelAnimationFrame(raf);
+    pending.hidden = true;
+    pending.innerHTML = '';
+    let out = r.text.trim();
+    if (r.stopReason === 'refusal') out = '';
+    if (/^\(nothing new\)\s*$/i.test(out)) out = '';
+    const base = rewrite ? '' : note.aiNotes || ''; // includes any edits made while the AI was writing
+    let add = '';
+    if (out) add = (base && !base.endsWith('\n') ? '\n' : '') + (base.trim() && /^#/.test(out) ? '\n' : '') + out + '\n';
+    note.aiNotes = base + add;
+    note.aiNotesUntil = fresh.at(-1).at;
+    note.updatedAt = Date.now();
+    await store.put('notes', note);
+    if (S.note === note) {
+      const edit = $('#aiEdit');
+      if (!edit.hidden && add && !rewrite) {
+        edit.setRangeText(add, edit.value.length, edit.value.length, 'preserve'); // keeps your cursor where it is
+        autoSizeAiEdit();
+      }
+      renderAiNotes();
+      if (add && !aiVisible()) $('.note-head [data-view=ai]').classList.add('dot');
+      renderNoteList();
+    }
+    // More backlog left (rewrite / long gap): keep going.
+    if (note.transcript.some((t) => t.at > note.aiNotesUntil) && (rewrite || fresh.length === 400)) setTimeout(() => runAiNotes({ note, minWords: 1 }), 200);
+  } catch (e) {
+    cancelAnimationFrame(raf);
+    pending.hidden = true;
+    if (!e.aborted) {
+      S.aiError = `${e.message} (will retry)`;
+      if (manual) toast(e.message, { error: true, ms: 6000 });
+    }
+  } finally {
+    S.aiBusy = false;
+    S.aiAbort = null;
+    S.aiLastRun = Date.now();
+    renderAiStatus();
+  }
+}
+
+function aiNotesTick() {
+  const s = getSettings();
+  const n = S.note;
+  if (!S.transcriber) S.aiMicAt = 0;
+  else if (!S.aiMicAt) S.aiMicAt = Date.now();
+  renderAiStatus();
+  if (!n || !S.transcriber || !s.aiNotesAuto || S.aiBusy) return;
+  const last = Math.max(S.aiLastRun || 0, S.aiMicAt || 0);
+  if (Date.now() - last < s.aiNotesEvery * 1000) return;
+  const fresh = n.transcript.filter((t) => t.at > (n.aiNotesUntil || 0));
+  if (wordCount(fresh) >= 25) runAiNotes({ note: n });
+}
+
+function wireAiNotes() {
+  $('#aiViewSeg').onclick = (e) => {
+    const v = e.target.closest('[data-aiview]')?.dataset.aiview;
+    if (!v) return;
+    setSettings({ aiNotesView: v });
+    renderAiNotes();
+    if (v === 'edit') {
+      autoSizeAiEdit();
+      $('#aiEdit').focus();
+    }
+  };
+  $('#aiEdit').addEventListener('input', () => {
+    if (!S.note) return;
+    S.note.aiNotes = $('#aiEdit').value;
+    S.note.updatedAt = Date.now();
+    autoSizeAiEdit();
+    persistAiNotes(S.note);
+  });
+  // Double-click the formatted notes to start editing.
+  $('#aiRead').addEventListener('dblclick', () => {
+    if (!S.note?.aiNotes?.trim()) return;
+    setSettings({ aiNotesView: 'edit' });
+    renderAiNotes();
+    autoSizeAiEdit();
+    $('#aiEdit').focus();
+  });
+  $('#aiRead').addEventListener('click', (e) => {
+    const b = e.target.closest('.ts-link');
+    if (b && !playAt(Number(b.dataset.ms))) toast('No recording covers that timestamp.');
+  });
+  $('#aiAuto').onchange = (e) => {
+    setSettings({ aiNotesAuto: e.target.checked });
+    renderAiStatus();
+  };
+  $('#aiNow').onclick = () => runAiNotes({ manual: true });
+  $('#aiWide').onclick = () => {
+    setSettings({ aiOnly: !getSettings().aiOnly });
+    setView('ai');
+  };
+  const menu = $('#aiMenu');
+  $('#aiMore').onclick = (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+  };
+  document.addEventListener('click', () => (menu.hidden = true));
+  menu.onclick = async (e) => {
+    const a = e.target.closest('button')?.dataset.ai;
+    menu.hidden = true;
+    const n = S.note;
+    if (!a || !n) return;
+    if (a === 'copy') {
+      if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
+      els.editor.setSelectionRange(els.editor.value.length, els.editor.value.length);
+      editor.insertBlock(`## ✨ AI live notes\n${n.aiNotes.trim()}`);
+      toast('Copied into your notes (end of the page)');
+    } else if (a === 'replace') {
+      if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
+      if (!confirm('Replace your own notes with the AI notes? Your current notes are kept in ⋯ → Restore earlier version.')) return;
+      n.history.push({ at: Date.now(), content: els.editor.value });
+      els.editor.value = n.aiNotes;
+      onEdit();
+      await saveNow();
+      toast('Done. ⋯ → Restore earlier version to undo.');
+    } else if (a === 'redo') {
+      if (!n.transcript.length) return toast('No transcript to rewrite from.');
+      if (n.aiNotes?.trim() && !confirm('Rewrite the AI notes from the whole transcript? Your edits to the AI notes will be replaced (the current version is copied into ⋯ → Restore earlier version of your notes).')) return;
+      if (n.aiNotes?.trim()) n.history.push({ at: Date.now(), content: `## ✨ AI live notes (before rewrite)\n${n.aiNotes}` });
+      runAiNotes({ note: n, manual: true, rewrite: true });
+    } else if (a === 'clear') {
+      if (!n.aiNotes?.trim()) return;
+      if (!confirm('Clear the AI notes for this lecture? New notes will continue from the next part of the lecture.')) return;
+      n.history.push({ at: Date.now(), content: `## ✨ AI live notes (cleared)\n${n.aiNotes}` });
+      n.aiNotes = '';
+      await store.put('notes', n);
+      renderAiNotes();
+      renderNoteList();
+    }
+  };
+}
+
 
 // ---------- Live AI summary ----------
 
@@ -2673,6 +2939,7 @@ function wire() {
   $('#deadlinesBtn').onclick = deadlinesDialog;
   $$('#modeSeg button').forEach((b) => (b.onclick = () => setAiMode(b.dataset.mode)));
   wireLive();
+  wireAiNotes();
   wireInk();
   wireRecordings();
   pomo.wire();
@@ -2715,7 +2982,7 @@ function wire() {
     const a = e.target.closest('button')?.dataset.act;
     menu.hidden = true;
     if (a === 'drive-save') saveToDrive();
-    else if (a === 'export-md') download(`${safeName(`${S.note.date} ${S.note.title}`)}.md`, `# ${S.note.title}\n\n${els.editor.value}`);
+    else if (a === 'export-md') download(`${safeName(`${S.note.date} ${S.note.title}`)}.md`, `# ${S.note.title}\n\n${fullMarkdown({ ...S.note, content: els.editor.value })}`);
     else if (a === 'copy-md') navigator.clipboard.writeText(els.editor.value).then(() => toast('Copied'));
     else if (a === 'print') {
       renderPreview();
@@ -2805,6 +3072,9 @@ function wire() {
     } else if (mod && (e.key === '\\' || e.code === 'Backslash')) {
       e.preventDefault();
       toggleFocus();
+    } else if (mod && e.altKey && e.code === 'KeyI') {
+      e.preventDefault();
+      runAiNotes({ manual: true });
     } else if (mod && e.altKey && e.code === 'KeyT') {
       e.preventDefault();
       toggleTheme();
@@ -2825,7 +3095,7 @@ function wire() {
       toggleMic();
     } else if (mod && e.shiftKey && k === 'p') {
       e.preventDefault();
-      const order = ['edit', 'split', 'preview', 'draw'];
+      const order = ['edit', 'split', 'preview', 'ai', 'draw'];
       setView(order[(order.indexOf(getSettings().viewMode) + 1) % order.length]);
     } else if (mod && e.shiftKey && k === 'f') {
       e.preventDefault();
@@ -2877,6 +3147,7 @@ async function init() {
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setInterval(liveTick, 15000);
+  setInterval(aiNotesTick, 3000);
   await loadCourses();
   renderCourses();
   if (!S.courses.length) return welcome();

@@ -26,6 +26,10 @@ export const DEFAULTS = {
   recordAudio: true, // record lecture audio alongside the live transcript
   liveSummaryMinutes: 5, // live AI summary cadence while the transcript runs (0 = manual only)
   liveSummaryAuto: true,
+  aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
+  aiNotesEvery: 45, // seconds between AI live-note updates
+  aiNotesView: 'read', // read (formatted) | edit
+  aiOnly: false, // AI notes view: hide my own notes column
   penOnly: false, // drawing: only a stylus draws; fingers scroll (palm rejection)
   inkTool: 'pen',
   inkColor: '#1b1d24',
