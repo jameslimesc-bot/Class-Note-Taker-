@@ -297,6 +297,9 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {})
  * Run a request; if the API rejects one of the optional features (reasoning binding control,
  * server-side fallbacks), retry without it so the app keeps working.
  */
+/** Set when a request had to drop web search because the account or model doesn't allow it. */
+export const webState = { unavailable: false };
+
 async function withCompat(params, fn) {
   let p = params;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -308,6 +311,7 @@ async function withCompat(params, fn) {
         p = { ...p, thinking: { type: 'adaptive' }, betas: p.betas.filter((b) => b !== 'thinking-binding-controls-2026-08-01') };
       } else if (e?.status === 400 && p.tools?.length && /web_search|tool/i.test(m)) {
         const { tools, ...rest } = p; // web search not enabled for this account/model: answer without it
+        if (tools.some((t) => t.name === 'web_search')) webState.unavailable = true;
         p = rest;
       } else if (e?.status === 400 && p.fallbacks && /fallback/i.test(m)) {
         const { fallbacks, ...rest } = p;

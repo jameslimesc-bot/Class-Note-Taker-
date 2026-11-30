@@ -34,7 +34,7 @@ export const DEFAULTS = {
   aiNotesEvery: 30, // seconds between AI live-note updates
   driveSync: false, // keep the whole library in Google Drive and sync it across devices
   driveSyncAudio: true, // include audio recordings in the sync
-  aiNotesPlace: 'inline', // 'inline' = the AI writes into your notes page; 'separate' = its own AI notes page
+  aiNotesPlace: 'separate', // 'inline' = the AI writes into your notes page; 'separate' = its own AI notes page
   aiNotesView: 'read', // read (formatted) | edit
   aiOnly: false, // AI notes view: hide my own notes column
   penOnly: false, // drawing: only a stylus draws; fingers scroll (palm rejection)

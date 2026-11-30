@@ -163,7 +163,7 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
       Highlight.configure({ multicolor: true }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      TableKit.configure({ table: { resizable: false } }),
+      TableKit.configure({ table: { resizable: true, cellMinWidth: 48, lastColumnResizable: true } }),
       Subscript,
       Superscript,
       Placeholder.configure({ placeholder }),
@@ -247,6 +247,31 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
       editor.commands.setTextSelection(editor.state.doc.content.size);
       silent--;
       mdCache = null;
+    },
+    /** Remove the parts the AI wrote into the page; returns them as Markdown. */
+    extractAiBlocks() {
+      const parts = [];
+      const ranges = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name !== 'aiBlock') return true;
+        parts.push(cleanMarkdown(editor.markdown.serialize({ type: 'doc', content: node.toJSON().content || [] })).trim());
+        ranges.push([pos, pos + node.nodeSize]);
+        return false;
+      });
+      if (!ranges.length) return '';
+      const tr = editor.state.tr;
+      for (const [a, b] of ranges.reverse()) tr.delete(a, b);
+      editor.view.dispatch(tr);
+      return parts.filter(Boolean).join('\n\n');
+    },
+    get hasAiBlocks() {
+      let found = false;
+      editor.state.doc.descendants((node) => {
+        if (found) return false;
+        if (node.type.name === 'aiBlock') found = true;
+        return !found;
+      });
+      return found;
     },
     focus(opts = {}) {
       editor.commands.focus(opts.at ?? null, { scrollIntoView: !opts.preventScroll });

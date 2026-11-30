@@ -803,3 +803,28 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .ai-row > .grow { display: none; }
 #tab-transcript > .transcript-scroll { flex: 1 1 0; }
 #tab-transcript > .lecture-top { flex: 0 1 auto; }
+
+/* ---------- Table editing bar ---------- */
+.table-bar { position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0,0,0,.14); }
+.table-bar[hidden] { display: none; }
+.table-bar button { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 7px; background: none; border: none; color: var(--text); font-size: 12px; cursor: pointer; }
+.table-bar button:hover:not(:disabled) { background: var(--fill-2); }
+.table-bar button:disabled { opacity: .35; cursor: default; }
+.table-bar button.danger:hover { color: #ff3b30; }
+.table-bar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
+.rich .tableWrapper { overflow-x: auto; padding-bottom: 2px; }
+.rich table { table-layout: fixed; }
+.rich .column-resize-handle { pointer-events: none; right: -2px; width: 4px; z-index: 2; }
+
+/* ---------- Combined view ---------- */
+.combined-pane { display: none; flex-direction: column; min-height: 0; min-width: 0; }
+.editor-wrap.combined { grid-template-columns: 1fr; }
+.editor-wrap.combined #editor, .editor-wrap.combined .preview, .editor-wrap.combined .ink-wrap, .editor-wrap.combined .ai-pane { display: none; }
+.editor-wrap.combined .combined-pane { display: flex; }
+.combined-pane .ai-body > * { max-width: 860px; margin-left: auto; margin-right: auto; }
+.editor-wrap:not(.combined) .combined-pane { display: none; }
+
+/* Web search toggle in the Assistant */
+.web-btn { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.web-btn:hover { color: var(--text); }
+.web-btn.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }

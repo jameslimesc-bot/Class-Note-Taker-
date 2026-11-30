@@ -5,7 +5,7 @@ import { createRichEditor } from './richeditor.js';
 import { renderDiagram, watchDiagramPlaceholders, redrawDiagrams, imageRegistry, imagesUsed, imageFileToDataUrl, DIAGRAM_TEMPLATES, chartFromRows } from './diagrams.js';
 import { icon, hydrateIcons } from './icons.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
-import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes, rewriteNotes, REWRITE_STYLES } from './ai.js';
+import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes, rewriteNotes, REWRITE_STYLES, webState } from './ai.js';
 import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
 import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
 import { AudioRecorder, recordingSupported, openMic } from './recorder.js';
@@ -691,15 +691,25 @@ function renderPreview() {
 
 function setView(mode) {
   if (mode === 'split' || mode === 'preview') mode = 'edit'; // older views: the editor is formatted now
+  if (mode === 'ai' && aiInline()) {
+    // Split view: from now on the AI writes in its own pane instead of into your page.
+    setSettings({ aiNotesPlace: 'separate' });
+    toast('Split view: the AI now writes its notes in the right-hand pane, and your page stays yours.', { ms: 5000 });
+  }
   setSettings({ viewMode: mode });
   els.editorWrap.className = `editor-wrap ${mode}`;
   $$('.note-head .seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
-  $('#toolbar').hidden = mode === 'draw';
+  $('#toolbar').hidden = mode === 'draw' || mode === 'combined';
+  $('#tableBar').hidden = true;
   els.editorWrap.classList.toggle('ai-only', mode === 'ai' && !!getSettings().aiOnly);
   renderAiPlace();
   if (mode === 'ai') {
     $('.note-head [data-view=ai]').classList.remove('dot');
     renderAiNotes();
+  }
+  if (mode === 'combined') {
+    renderCombined({ auto: true });
+    return;
   }
   if (mode === 'draw') {
     ink.layout();
@@ -1092,7 +1102,7 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
       selection,
       focusIds: note.focusIds,
       style,
-      aiMode: aiMode(),
+      aiMode: askMode(),
       sketch: sketchOverride ?? (getSettings().viewMode === 'draw' ? await sketchImage() : null),
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
@@ -1110,6 +1120,10 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
     cancelAnimationFrame(raf);
     note.chat = note.chat.filter((m) => m.role !== 'error');
     note.chat.push(res.userMsg, res.assistantMsg);
+    if (getSettings().webSearch && webState.unavailable && !S.webWarned) {
+      S.webWarned = true;
+      toast("Web search isn't switched on for your Anthropic account, so this answer was written without it. An admin can turn on web search in the Anthropic Console (organization settings).", { ms: 10000 });
+    }
     await persistNote();
     if (S.note === note) {
       live.replaceWith(messageEl(res.assistantMsg));
@@ -2211,10 +2225,16 @@ async function setAiMode(mode) {
   renderMode();
 }
 
+/** The mode for questions you ask: switching Web on lets answers go beyond the course material. */
+const askMode = () => (getSettings().webSearch ? 'open' : aiMode());
+
 function renderMode() {
   const m = aiMode();
+  const web = !!getSettings().webSearch;
   $$('#modeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
-  $('#askHint').textContent = m === 'closed' ? 'Closed: course material only' : `Open: course material + general knowledge${getSettings().webSearch ? ' + web' : ''}`;
+  $('#webBtn').classList.toggle('on', web);
+  $('#webBtn').setAttribute('aria-pressed', String(web));
+  $('#askHint').textContent = web ? 'Course material + general knowledge + web search' : m === 'closed' ? 'Closed: course material only' : 'Open: course material + general knowledge';
   els.askInput.placeholder = m === 'closed' ? 'Ask about your course material…' : 'Ask about the course…';
 }
 
@@ -2662,9 +2682,7 @@ function renderAiPlace() {
   const n = S.note;
   if (!n) return;
   const has = !!n.aiNotes?.trim();
-  const btn = $('.note-head [data-view=ai]');
-  btn.hidden = aiInline() && !has;
-  if (btn.hidden && getSettings().viewMode === 'ai') setView('edit');
+  $('#aiMoveIn').hidden = !els.editor.hasAiBlocks;
   $('#mergeBar').hidden = !(aiInline() && has) || (getSettings().viewMode || 'edit') !== 'edit';
 }
 
@@ -3220,7 +3238,7 @@ async function runStudy(kind, sel, userText = '') {
       notes: sel,
       history: ['weak', 'plan'].includes(kind) || kind === 'guide' ? studyHistory() : '',
       examDate: S.course.examDate,
-      aiMode: aiMode(),
+      aiMode: askMode(),
       userText,
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
@@ -4093,7 +4111,201 @@ function toggleSidebar() {
 
 // ---------- Wiring ----------
 
+
+// ---------- Table editing ----------
+// A small bar above the table you're in: add/remove rows and columns, header row, merge cells.
+// Drag a column's right edge to resize it.
+function renderTableBar() {
+  const bar = $('#tableBar');
+  const ed = els.editor.editor;
+  const inTable = ed.isActive('table') && getSettings().viewMode !== 'draw';
+  if (!inTable) return (bar.hidden = true);
+  const { $from } = ed.state.selection;
+  let tablePos = null;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === 'table') { tablePos = $from.before(d); break; }
+  const dom = tablePos != null ? ed.view.nodeDOM(tablePos) : null;
+  const el = dom?.nodeType === 1 ? dom : null;
+  if (!el) return (bar.hidden = true);
+  bar.hidden = false;
+  const r = el.getBoundingClientRect();
+  const box = $('#editor').getBoundingClientRect();
+  const h = bar.offsetHeight || 34;
+  const top = Math.max(box.top + 4, Math.min(r.top - h - 6, r.bottom - h));
+  bar.style.top = `${Math.round(top)}px`;
+  bar.style.left = `${Math.round(Math.max(box.left + 8, Math.min(r.left, box.right - bar.offsetWidth - 8)))}px`;
+  bar.style.visibility = r.bottom < box.top || r.top > box.bottom ? 'hidden' : '';
+  const m = bar.querySelector('[data-tb=merge]');
+  const split = ed.can().splitCell();
+  m.innerHTML = icon(split ? 'cells-split' : 'cells-merge');
+  m.title = split ? 'Split this merged cell' : 'Merge the selected cells (drag across cells to select them)';
+  m.disabled = !split && !ed.can().mergeCells();
+}
+
+function wireTableBar() {
+  const bar = $('#tableBar');
+  const ed = els.editor.editor;
+  ed.on('selectionUpdate', renderTableBar);
+  ed.on('update', renderTableBar);
+  ed.on('blur', () => setTimeout(() => !bar.contains(document.activeElement) && !ed.isFocused && (bar.hidden = true), 150));
+  $('#editor').addEventListener('scroll', () => !bar.hidden && renderTableBar(), { passive: true });
+  window.addEventListener('resize', () => !bar.hidden && renderTableBar());
+  bar.addEventListener('mousedown', (e) => e.preventDefault()); // keep the cursor in the table
+  bar.onclick = (e) => {
+    const b = e.target.closest('[data-tb]');
+    if (!b) return;
+    const c = () => ed.chain().focus();
+    ({
+      rowBefore: () => c().addRowBefore().run(),
+      rowAfter: () => c().addRowAfter().run(),
+      delRow: () => c().deleteRow().run(),
+      colBefore: () => c().addColumnBefore().run(),
+      colAfter: () => c().addColumnAfter().run(),
+      delCol: () => c().deleteColumn().run(),
+      header: () => c().toggleHeaderRow().run(),
+      merge: () => (ed.can().splitCell() ? c().splitCell().run() : c().mergeCells().run()),
+      fit: () => {
+        // Clear every stored column width in this table.
+        const { $from } = ed.state.selection;
+        for (let d = $from.depth; d > 0; d--) {
+          if ($from.node(d).type.name !== 'table') continue;
+          const start = $from.before(d);
+          const tr = ed.state.tr;
+          $from.node(d).descendants((n, p) => {
+            if (n.attrs?.colwidth) tr.setNodeMarkup(start + 1 + p, null, { ...n.attrs, colwidth: null });
+          });
+          ed.view.dispatch(tr);
+          // The table view doesn't clear widths it already drew; do it here.
+          const el = ed.view.nodeDOM(start);
+          el?.querySelectorAll?.('col').forEach((col) => (col.style.width = ''));
+          const t = el?.querySelector?.('table');
+          if (t) t.style.width = '';
+          break;
+        }
+      },
+      delTable: () => c().deleteTable().run(),
+    })[b.dataset.tb]?.();
+    renderTableBar();
+  };
+}
+
+
+// ---------- Combined view: my notes + the AI's, merged into one ----------
+
+function combineSig(n) {
+  const s = `${els.editor.value}\u0000${n.aiNotes || ''}`;
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return `${s.length}:${h}`;
+}
+
+function renderCombined({ auto = false } = {}) {
+  const n = S.note;
+  if (!n) return;
+  const read = $('#combinedRead');
+  const st = $('#combinedStatus');
+  const busy = S.combineBusy === n;
+  const hasAi = !!n.aiNotes?.trim();
+  const stale = n.combined && n.combinedSig !== combineSig(n);
+  $('#combinedGo').disabled = busy;
+  $('#combinedCopy').disabled = $('#combinedSave').disabled = !n.combined || busy;
+  if (busy) return (st.textContent = 'Merging…');
+  if (!hasAi && !n.combined) {
+    st.textContent = '';
+    read.innerHTML = `<div class="ai-placeholder"><p><b>Your notes and the AI's, merged into one.</b></p><p>Record a lecture: the AI writes its notes in the Split view, and this view combines them with yours, keeping everything you wrote in your own words and adding what you missed in the right places. Your own notes are never changed.</p></div>`;
+    return;
+  }
+  st.textContent = !n.combined ? '' : stale ? 'Your notes or the AI notes changed since · press Update' : 'Up to date';
+  if (n.combined) {
+    read.innerHTML = renderMarkdown(withImages(n.combined));
+    if (S.audio.length) linkTimestamps(read);
+  } else read.innerHTML = '<p class="muted">Press Update to combine your notes with the AI notes.</p>';
+  if (auto && (!n.combined || stale) && hasAi && getSettings().anthropicKey && !S.combineBusy) runCombine();
+}
+
+async function runCombine() {
+  const n = S.note;
+  if (!n) return;
+  if (!getSettings().anthropicKey) return toast('Add your Anthropic API key in Settings first.', { error: true });
+  if (!n.aiNotes?.trim()) {
+    n.combined = els.editor.value;
+    n.combinedSig = combineSig(n);
+    persistNote();
+    return renderCombined();
+  }
+  S.combineBusy = n;
+  S.combineAbort = new AbortController();
+  const sig = combineSig(n);
+  renderCombined();
+  const read = $('#combinedRead');
+  let raf;
+  try {
+    const r = await mergeNotes({
+      course: S.course,
+      mine: els.editor.value,
+      ai: n.aiNotes,
+      aiMode: aiMode(),
+      signal: S.combineAbort.signal,
+      onUpdate: ({ text }) => {
+        if (S.note !== n) return;
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => (read.innerHTML = renderMarkdown(withImages(text))));
+      },
+    });
+    cancelAnimationFrame(raf);
+    const out = (r.text || '').trim();
+    if (out) {
+      n.combined = out;
+      n.combinedSig = sig;
+      n.combinedAt = Date.now();
+      await store.put('notes', n);
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') toast(`Could not combine: ${e.message}`, { error: true });
+  } finally {
+    S.combineBusy = null;
+    if (S.note === n) renderCombined();
+  }
+}
+
+function wireCombined() {
+  $('#combinedGo').onclick = () => runCombine();
+  $('#combinedCopy').onclick = () => navigator.clipboard.writeText(S.note?.combined || '').then(() => toast('Copied'));
+  $('#combinedSave').onclick = async () => {
+    const n = S.note;
+    if (!n?.combined) return;
+    const copy = await duplicateLecture(n, { content: n.combined, title: `${n.title} (combined)` });
+    if (copy) toast('Saved as a new lecture.');
+  };
+  $('#aiMoveIn').onclick = () => {
+    const n = S.note;
+    const md = els.editor.extractAiBlocks();
+    if (!md) return;
+    n.aiNotes = `${(n.aiNotes || '').trimEnd()}${n.aiNotes?.trim() ? '\n\n' : ''}${md}\n`;
+    onEdit();
+    saveNow();
+    renderAiNotes();
+    toast('The AI parts of your page are now in the AI pane. Undo with Ctrl+Z on your page if needed.', { ms: 5000 });
+  };
+}
+
+/** Save everything, then reload (used when the app was updated while open). */
+window.__cntReload = async () => {
+  try {
+    if (S.recorder || S.transcriber) return toast('Stop recording first, then reload.');
+    await saveNow();
+  } catch {}
+  location.reload();
+};
+
 function wire() {
+  wireTableBar();
+  // Any part of the app that fails to load because a newer version was published meanwhile.
+  window.addEventListener('vite:preloadError', () => {
+    if (S.updateWarned) return;
+    S.updateWarned = true;
+    toast('A newer version of the app was published. Reload to get it (your notes are saved).', { ms: 15000, action: { label: 'Reload', run: () => window.__cntReload() } });
+  });
+  wireCombined();
   $('#courseSelect').onchange = (e) => selectCourse(e.target.value);
   $('#courseAddBtn').onclick = () => courseDialog();
   $('#courseEditBtn').onclick = () => S.course && courseDialog(S.course);
@@ -4127,6 +4339,13 @@ function wire() {
   $('#studyBtn').onclick = studyHub;
   $('#deadlinesBtn').onclick = deadlinesDialog;
   $$('#modeSeg button').forEach((b) => (b.onclick = () => setAiMode(b.dataset.mode)));
+  $('#webBtn').onclick = () => {
+    const on = !getSettings().webSearch;
+    setSettings({ webSearch: on });
+    renderMode();
+    const closed = aiMode() === 'closed';
+    toast(on ? (closed ? 'Web search on: your questions can now use the web too (this course is otherwise Closed).' : 'Web search on: the assistant can look things up online and cites the pages.') : 'Web search off.');
+  };
   wireLive();
   wireAiNotes();
   wireSlash();

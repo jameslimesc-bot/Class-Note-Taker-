@@ -17,7 +17,8 @@ const svgCache = new Map();
 const isDark = () => document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
 
 async function mermaid() {
-  if (!mermaidP) mermaidP = import('mermaid').then((m) => m.default);
+  // A failed load is not remembered, so the next diagram tries again.
+  if (!mermaidP) mermaidP = import('mermaid').then((m) => m.default).catch((e) => ((mermaidP = null), Promise.reject(e)));
   const m = await mermaidP;
   const theme = isDark() ? 'dark' : 'neutral';
   if (theme !== mermaidTheme) {
@@ -69,6 +70,11 @@ export async function drawInto(el, code, { quietErrors = false } = {}) {
     return true;
   } catch (e) {
     el.classList.add('diagram-error');
+    // The app was updated while this page was open: its drawing code moved. A reload fixes it.
+    if (/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(e.message || '')) {
+      el.innerHTML = `<div class="diagram-msg">The app was updated while it was open, so this diagram can't be drawn until you reload. Your notes are saved. <button type="button" class="link" onclick="window.__cntReload ? window.__cntReload() : location.reload()">Reload now</button></div>`;
+      return false;
+    }
     el.innerHTML = quietErrors
       ? '<div class="diagram-msg">Drawing…</div>'
       : `<div class="diagram-msg">This diagram could not be drawn: ${escapeHtml(e.message)}</div><details><summary>Show the code</summary><pre>${escapeHtml(code)}</pre></details>`;

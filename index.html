@@ -56,8 +56,9 @@
             <div class="title-meta"><input id="noteDate" type="date" class="note-date" aria-label="Lecture date" /><span id="noteMeta" class="muted"></span></div>
           </div>
           <div class="seg views" role="group" aria-label="View">
-            <button data-view="edit" title="Notes: your formatted notes"><i data-i="file" data-size="15"></i><span class="lbl">Notes</span></button>
-            <button data-view="ai" title="AI notes: your notes beside notes the AI writes live from the transcript (editable)"><i data-i="sparkles" data-size="15"></i><span class="lbl">AI notes</span></button>
+            <button data-view="edit" title="Mine: just your own notes"><i data-i="mine" data-size="15"></i><span class="lbl">Mine</span></button>
+            <button data-view="ai" title="Split: your notes on the left, the AI's notes from the lecture on the right"><i data-i="columns" data-size="15"></i><span class="lbl">Split</span></button>
+            <button data-view="combined" title="Combined: your notes and the AI's merged into one set of notes"><i data-i="combine" data-size="15"></i><span class="lbl">Combined</span></button>
             <button data-view="draw" title="Draw: handwrite, sketch and annotate slides"><i data-i="pencil" data-size="15"></i><span class="lbl">Draw</span></button>
           </div>
           <div class="class-controls">
@@ -192,12 +193,28 @@
         </div>
 
         <div id="mergeBar" class="merge-bar" hidden><span>This lecture also has a separate page of AI notes.</span><span class="grow"></span><button id="mergeGo" class="primary small">Merge into one page</button><button id="mergeBelow" class="small">Add below</button><button id="mergeView" class="link">View</button></div>
+        <div id="tableBar" class="table-bar" hidden role="toolbar" aria-label="Table">
+          <button data-tb="rowBefore" title="Insert a row above"><i data-i="row-above"></i></button>
+          <button data-tb="rowAfter" title="Insert a row below"><i data-i="row-below"></i></button>
+          <button data-tb="delRow" class="txt" title="Delete this row">− Row</button>
+          <span class="sep"></span>
+          <button data-tb="colBefore" title="Insert a column to the left"><i data-i="col-left"></i></button>
+          <button data-tb="colAfter" title="Insert a column to the right"><i data-i="col-right"></i></button>
+          <button data-tb="delCol" class="txt" title="Delete this column">− Column</button>
+          <span class="sep"></span>
+          <button data-tb="header" title="Header row on/off"><i data-i="header-row"></i></button>
+          <button data-tb="merge" title="Merge the selected cells, or split a merged cell (drag across cells to select them)"><i data-i="cells-merge"></i></button>
+          <button data-tb="fit" class="txt" title="Reset column widths to fit the page">Fit</button>
+          <span class="sep"></span>
+          <button data-tb="delTable" title="Delete the whole table" class="danger"><i data-i="trash"></i></button>
+        </div>
         <div id="editorWrap" class="editor-wrap">
           <div id="editor" class="editor-scroll"></div>
           <div id="preview" class="md preview"></div>
           <div id="aiPane" class="ai-pane">
             <div class="ai-bar">
               <b>AI notes</b>
+              <button id="aiMoveIn" class="small" hidden title="Move what the AI wrote into your page earlier (blue-barred parts) over to this pane">Move AI parts here</button>
               <span id="aiStatus" class="muted ai-status"></span>
               <span class="grow"></span>
               <div class="seg small" id="aiViewSeg" title="Formatted view, or edit the text">
@@ -224,6 +241,17 @@
               <textarea id="aiEdit" class="ai-edit" spellcheck="true" hidden></textarea>
               <div id="aiPending" class="md ai-pending" hidden></div>
             </div>
+          </div>
+          <div id="combinedPane" class="combined-pane">
+            <div class="ai-bar">
+              <b>Combined notes</b>
+              <span id="combinedStatus" class="muted ai-status"></span>
+              <span class="grow"></span>
+              <button id="combinedGo" class="small" title="Merge your notes and the AI notes again">Update</button>
+              <button id="combinedCopy" class="icon-btn" title="Copy as Markdown"><i data-i="copy"></i></button>
+              <button id="combinedSave" class="icon-btn" title="Save as a new lecture you can edit"><i data-i="plus"></i></button>
+            </div>
+            <div class="ai-body" id="combinedBody"><div id="combinedRead" class="md ai-read"></div></div>
           </div>
           <div id="inkWrap" class="ink-wrap">
             <div class="ink-bar" id="inkBar">
@@ -297,6 +325,7 @@
                 <button type="button" data-mode="closed">Closed</button>
                 <button type="button" data-mode="open">Open</button>
               </div>
+              <button type="button" id="webBtn" class="web-btn" title="Search the web: the assistant can look things up online and cite the pages it used (small extra cost per search)"><i data-i="globe" data-size="14"></i><span>Web</span></button>
               <div class="seg small" id="styleSeg" title="Answer length: Quick for class, Deep for studying (Ctrl+Shift+D)">
                 <button type="button" data-style="quick">Quick</button>
                 <button type="button" data-style="deep">Deep</button>
