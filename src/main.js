@@ -906,7 +906,8 @@ function renderMicState(on) {
 function appendTranscriptLine(t) {
   const box = $('#transcript');
   box.querySelector('p.muted')?.remove();
-  const nearBottom = box.parentElement.scrollHeight - box.parentElement.scrollTop - box.parentElement.clientHeight < 80;
+  const sc = $('#transcriptScroll');
+  const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const line = h(`<div class="line" title="Click to add to notes"><button class="ts" title="Play from here">${esc(t.clock)}</button><span>${esc(t.text)}</span></div>`);
   line.onclick = (e) => {
     if (e.target.closest('.ts')) {
@@ -917,7 +918,8 @@ function appendTranscriptLine(t) {
     toast('Added to notes');
   };
   box.appendChild(line);
-  if (nearBottom) box.parentElement.scrollTop = box.parentElement.scrollHeight;
+  if (nearBottom) sc.scrollTop = sc.scrollHeight;
+  else $('#toLatest').hidden = false;
 }
 function renderTranscript() {
   $('#transcript').innerHTML = '';
@@ -2700,6 +2702,7 @@ function renderAiStatus() {
       inl.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
     }
   }
+  renderAiRow();
   el.classList.toggle('busy', !!S.aiBusy);
   if (S.aiBusy && S.aiNote === n) return (el.textContent = 'Writing…');
   if (S.aiError) return (el.textContent = S.aiError);
@@ -2712,6 +2715,30 @@ function renderAiStatus() {
   if (!s.aiNotesAuto) return (el.textContent = 'Auto is off · ⟳ to update');
   const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + s.aiNotesEvery * 1000 - Date.now()) / 1000));
   el.textContent = `Listening · ${wordCount(fresh)} new words${wait ? ` · next update in ${wait}s` : ''}`;
+}
+
+/** The "AI writes notes with me" switch and status at the top of the Lecture tab. */
+function renderAiRow() {
+  const s = getSettings();
+  const n = S.note;
+  const st = $('#aiRowStatus');
+  if (!st || !n) return;
+  $('#aiAutoLecture').checked = !!s.aiNotesAuto;
+  const fresh = n.transcript.filter((t) => t.at > (n.aiNotesUntil || 0));
+  let text;
+  if (!s.anthropicKey) text = 'needs your Anthropic API key (Settings)';
+  else if (S.aiBusy && S.aiNote === n) text = 'writing…';
+  else if (S.aiError) text = S.aiError;
+  else if (!S.transcriber) text = s.aiNotesAuto ? 'starts when you record' : 'off';
+  else if (!s.aiNotesAuto) text = 'off · press Write now';
+  else {
+    const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + s.aiNotesEvery * 1000 - Date.now()) / 1000));
+    const words = wordCount(fresh);
+    text = words < 25 ? `listening… (${words} new words)` : wait ? `next update in ${wait}s` : 'updating…';
+  }
+  st.textContent = text;
+  st.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
+  $('#aiRowNow').disabled = !!S.aiBusy || !fresh.length;
 }
 
 /** Turn the newest transcript lines into notes and append them. */
@@ -2861,6 +2888,18 @@ function wireAiNotes() {
     setSettings({ aiNotesAuto: e.target.checked });
     renderAiStatus();
   };
+  $('#aiAutoLecture').onchange = (e) => {
+    setSettings({ aiNotesAuto: e.target.checked });
+    if (e.target.checked && !getSettings().anthropicKey) toast('Add your Anthropic API key in Settings so the AI can write notes.', { ms: 6000 });
+    $('#aiAuto').checked = e.target.checked;
+    renderAiStatus();
+  };
+  $('#aiRowNow').onclick = () => runAiNotes({ manual: true });
+  $('#aiRowStatus').onclick = () => !getSettings().anthropicKey && settingsDialog();
+  // The transcript scrolls in its own box under the buttons; offer a jump back to the newest line.
+  const ts = $('#transcriptScroll');
+  ts.addEventListener('scroll', () => ($('#toLatest').hidden = ts.scrollHeight - ts.scrollTop - ts.clientHeight < 80));
+  $('#toLatest').onclick = () => ts.scrollTo({ top: ts.scrollHeight, behavior: 'smooth' });
   $('#aiNow').onclick = () => runAiNotes({ manual: true });
   $('#aiWide').onclick = () => {
     setSettings({ aiOnly: !getSettings().aiOnly });

@@ -319,6 +319,12 @@
             <button id="transcriptClear" class="icon-btn" title="Clear transcript"><i data-i="trash"></i></button>
           </div>
           <div id="sttStatus" class="stt-status" hidden></div>
+          <div id="aiRow" class="ai-row">
+            <label class="inline-check" title="While you record, the AI turns the newest part of the lecture into formatted notes and adds them to your notes page (blue bar on the left)"><input type="checkbox" id="aiAutoLecture" /> <i data-i="sparkles" data-size="14"></i> AI writes notes with me</label>
+            <span id="aiRowStatus" class="muted"></span>
+            <span class="grow"></span>
+            <button id="aiRowNow" class="small" title="Write up the newest part of the transcript now (Ctrl+Alt+I)">Write now</button>
+          </div>
           <details class="live-box" id="liveBox" open>
             <summary><span>Live summary</span><span class="grow"></span>
               <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
@@ -335,9 +341,12 @@
               <div class="seg small" id="rateSeg"><button data-rate="1">1×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2×</button></div>
               <span class="grow"></span><button id="recDownload" class="link">Download</button></div>
           </div>
-          <p class="hint" id="speechHint"></p>
-          <div id="transcript" class="transcript"></div>
-          <div id="interim" class="interim"></div>
+          <div id="transcriptScroll" class="transcript-scroll">
+            <p class="hint" id="speechHint"></p>
+            <div id="transcript" class="transcript"></div>
+            <div id="interim" class="interim"></div>
+          </div>
+          <button id="toLatest" class="to-latest small" hidden>↓ Latest</button>
         </section>
 
         <section id="tab-review" class="tab" hidden>
