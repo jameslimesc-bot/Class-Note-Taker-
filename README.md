@@ -45,6 +45,12 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **✍️ Ask across lectures** for anything that spans the course.
 
 **Quality of life**
+- **⏺ Record class**: one button starts the class timer, the recording and the live transcript together, and shows the elapsed time. (Prefer the timer alone? Settings → Lecture capture.)
+- **Command palette (Ctrl+P)**: type to run any command, jump to any lecture in any course, or search the text of all your notes and land on the match.
+- **"/" menu**: type `/` at the start of a line to insert a heading, checkbox, definition (→ flashcard), deadline, timestamp, math, table, quote or code block.
+- **Lecture list**: a preview line for each lecture, grouped into This week / Last week / by month; pin lectures to the top; ⋯ (or right-click) to rename, duplicate, move to another course or delete, with **Undo**.
+- **Picks up where you left off**: each lecture remembers your cursor and scroll position.
+- **Getting started checklist** in the sidebar until you're set up; 📴 offline indicator (notes keep saving; online features pause).
 - **📌 Deadlines & to-dos**: every 📌 line and unchecked `- [ ]` box from all lectures in one list, with dates detected automatically ("due Mar 14", "by Friday", "5/3"), overdue / this-week badges, and 📅 *Add to Google Calendar*.
 - **🍅 Focus timer** (Pomodoro, adjustable) with a chime and notification.
 - **Installable app (PWA)**: install it from the browser (address bar → Install) on a laptop, tablet or phone; it opens offline for reading and writing notes.

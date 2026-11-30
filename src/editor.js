@@ -181,6 +181,17 @@ export function createEditor(ta, { getSettings, getTimestamp, onChange }) {
   });
 
   ta.addEventListener('input', (e) => {
+    // Typing "- " (or "1. ") on a line that already got an automatic bullet: keep just yours, not "- - ".
+    if (e.inputType === 'insertText' && e.data === ' ') {
+      const pos = ta.selectionStart;
+      const lineStart = ta.value.lastIndexOf('\n', pos - 1) + 1;
+      const m = /^(\s*)(?:[-*+]|\d+[.)]) ([-*+]|\d+[.)]) $/.exec(ta.value.slice(lineStart, pos));
+      if (m) {
+        insert(`${m[1]}${m[2]} `, lineStart, pos);
+        onChange?.();
+        return;
+      }
+    }
     if (getSettings().smartSymbols && e.inputType === 'insertText' && e.data && ' '.includes(e.data)) {
       const pos = ta.selectionStart;
       const before = ta.value.slice(Math.max(0, pos - 5), pos - 1);

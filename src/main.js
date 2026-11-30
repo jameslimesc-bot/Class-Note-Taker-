@@ -57,12 +57,25 @@ const els = {
 // ---------- Small utilities ----------
 
 let toastTimer;
-function toast(msg, { error = false, ms = 3200 } = {}) {
-  els.toast.textContent = msg;
+/** Short message at the bottom. Pass action: {label, run} for a button such as Undo. Click to dismiss. */
+function toast(msg, { error = false, ms = 3200, action = null } = {}) {
+  els.toast.innerHTML = '';
+  els.toast.append(document.createTextNode(msg));
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-action';
+    b.textContent = action.label;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      els.toast.hidden = true;
+      action.run();
+    };
+    els.toast.append(b);
+  }
   els.toast.className = 'toast' + (error ? ' error' : '');
   els.toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (els.toast.hidden = true), ms);
+  toastTimer = setTimeout(() => (els.toast.hidden = true), Math.max(ms, action ? 6000 : 0, msg.length * 55));
 }
 
 const fmtClock = (ms) => {
@@ -115,7 +128,10 @@ function applyAppearance() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#181a21' : '#4f46e5');
   const tb = document.getElementById('themeBtn');
-  if (tb) tb.innerHTML = dark ? '☀️ Light mode <kbd>Ctrl Alt T</kbd>' : '🌙 Dark mode <kbd>Ctrl Alt T</kbd>';
+  if (tb) {
+    tb.textContent = dark ? '☀️' : '🌙';
+    tb.title = `${dark ? 'Light' : 'Dark'} mode (Ctrl+Alt+T)`;
+  }
   try {
     ink.redraw(); // paper lines and ink colors follow the theme
   } catch {}
@@ -143,6 +159,7 @@ async function loadCourses() {
 }
 
 function renderCourses() {
+  $('.course-row').hidden = !S.courses.length;
   const sel = $('#courseSelect');
   sel.innerHTML = S.courses.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   if (S.course) sel.value = S.course.id;
@@ -225,9 +242,6 @@ function courseDialog(course) {
 
 // ---------- Notes ----------
 
-function sortNotes() {
-  S.notes.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
-}
 
 function renderNoteList() {
   const q = $('#noteSearch').value.trim().toLowerCase();
@@ -235,26 +249,220 @@ function renderNoteList() {
   const items = S.notes.filter((n) => !q || n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q) || (n.aiNotes || '').toLowerCase().includes(q));
   list.innerHTML = items.length
     ? ''
-    : `<li class="muted" style="cursor:default">${q ? 'No matches.' : 'No lectures yet.'}</li>`;
+    : `<li class="note-empty">${q ? 'No lectures match.' : 'No lectures yet. Press <b>＋ New lecture</b>.'}</li>`;
+  let lastGroup = '';
   for (const n of items) {
+    const group = q ? '' : noteGroup(n);
+    if (group && group !== lastGroup) {
+      list.appendChild(h(`<li class="note-group">${esc(group)}</li>`));
+      lastGroup = group;
+    }
+    const content = n.id === S.note?.id ? els.editor.value : n.content;
     let snip = '';
     if (q) {
-      const i = n.content.toLowerCase().indexOf(q);
+      const text = `${content}\n${n.aiNotes || ''}`;
+      const i = text.toLowerCase().indexOf(q);
       if (i >= 0) {
-        const s = n.content.slice(Math.max(0, i - 30), i + q.length + 50).replace(/\n/g, ' ');
+        const s = text.slice(Math.max(0, i - 30), i + q.length + 50).replace(/\n/g, ' ');
         snip = esc(s).replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), (m) => `<mark>${m}</mark>`);
       }
-    }
-    const confused = (n.content.match(/❓/g) || []).length;
+    } else snip = esc(previewLine(content || n.aiNotes || ''));
+    const confused = (content.match(/❓/g) || []).length;
     const li = h(`<li class="${S.note?.id === n.id ? 'active' : ''}" data-id="${n.id}">
-      <span class="t">${esc(n.title || 'Untitled lecture')}</span>
-      <span class="d"><span>${esc(n.date || '')}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}${n.aiNotes?.trim() ? '<span title="Has AI live notes">✨</span>' : ''}</span>
+      <span class="t">${n.pinned && q ? '<span class="pin" title="Pinned">📍</span>' : ''}${esc(n.title || 'Untitled lecture')}</span>
       ${snip ? `<span class="snip">${snip}</span>` : ''}
+      <span class="d"><span>${esc(shortDate(n.date))}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}${n.aiNotes?.trim() ? '<span title="Has AI live notes">✨</span>' : ''}</span>
+      <button class="note-more icon-btn" title="Pin, rename, duplicate, move, delete">⋯</button>
     </li>`);
-    li.onclick = () => openNote(n.id);
+    li.onclick = (e) => {
+      if (e.target.closest('.note-more')) return noteMenu(n, e.target.closest('.note-more'));
+      if (e.target.closest('input')) return;
+      openNote(n.id);
+    };
+    li.oncontextmenu = (e) => {
+      e.preventDefault();
+      noteMenu(n, li.querySelector('.note-more'));
+    };
     list.appendChild(li);
   }
   renderTodoCount();
+  renderSetup();
+}
+
+function previewLine(text) {
+  for (const raw of text.split('\n')) {
+    const l = raw
+      .replace(/^\s*(#+|[-*+]|\d+[.)]|>)\s*/, '')
+      .replace(/^\[[ xX]\]\s*/, '')
+      .replace(/^\[[\d:]+\]\s*/, '')
+      .replace(/[*_`$]/g, '')
+      .trim();
+    if (l.length > 2) return l.slice(0, 90);
+  }
+  return '';
+}
+
+function shortDate(d) {
+  if (!d) return '';
+  const date = new Date(`${d}T12:00:00`);
+  if (isNaN(date)) return d;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+function noteGroup(n) {
+  if (n.pinned) return '📍 Pinned';
+  if (!n.date) return 'No date';
+  const d = new Date(`${n.date}T12:00:00`);
+  const now = new Date();
+  const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  if (d >= startOfWeek) return 'This week';
+  if (d >= new Date(startOfWeek.getTime() - 7 * 86400000)) return 'Last week';
+  return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+function sortNotes() {
+  S.notes.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
+}
+
+/** Small menu for one lecture in the sidebar. */
+function noteMenu(n, anchor) {
+  $('#noteMenu')?.remove();
+  const others = S.courses.filter((c) => c.id !== n.courseId);
+  const menu = h(`<div id="noteMenu" class="menu floating">
+    <button data-a="pin">${n.pinned ? '📍 Unpin' : '📍 Pin to top'}</button>
+    <button data-a="rename">✎ Rename</button>
+    <button data-a="dup">⧉ Duplicate</button>
+    ${others.length ? `<div class="menu-label">Move to course</div>${others.map((c) => `<button data-move="${c.id}">↪ ${esc(c.name)}</button>`).join('')}` : ''}
+    <hr /><button data-a="del" class="danger">🗑️ Delete</button></div>`);
+  document.body.appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.min(r.left, window.innerWidth - 240)}px`;
+  menu.style.top = `${Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 10)}px`;
+  const close = () => menu.remove();
+  setTimeout(() => document.addEventListener('click', close, { once: true }), 0);
+  menu.onclick = async (e) => {
+    e.stopPropagation();
+    const b = e.target.closest('button');
+    if (!b) return;
+    close();
+    if (n.id === S.note?.id) await saveNow();
+    if (b.dataset.move) return moveLecture(n, b.dataset.move);
+    const a = b.dataset.a;
+    if (a === 'pin') {
+      n.pinned = !n.pinned;
+      await store.put('notes', n);
+      sortNotes();
+      renderNoteList();
+    } else if (a === 'rename') renameInline(n);
+    else if (a === 'dup') duplicateLecture(n);
+    else if (a === 'del') deleteLecture(n);
+  };
+}
+
+function renameInline(n) {
+  const li = $(`#noteList li[data-id="${n.id}"]`);
+  if (!li) return;
+  const t = $('.t', li);
+  t.innerHTML = `<input type="text" class="rename" value="${esc(n.title)}" />`;
+  const input = $('input', t);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    if (save && input.value.trim()) {
+      n.title = input.value.trim();
+      if (n.id === S.note?.id) els.title.value = n.title;
+      n.updatedAt = Date.now();
+      await store.put('notes', n);
+    }
+    renderNoteList();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  };
+  input.onblur = () => finish(true);
+}
+
+async function duplicateLecture(n) {
+  const copy = {
+    ...structuredClone(n),
+    id: uid(),
+    title: `${n.title} (copy)`,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    pinned: false,
+    chat: [],
+    transcript: [],
+    hasAudio: false,
+    liveSummaries: [],
+    reviews: {},
+    history: [],
+    classElapsed: 0,
+    classResumedAt: null,
+    driveFileId: null,
+    driveLink: null,
+  };
+  await store.put('notes', copy);
+  S.notes.push(copy);
+  sortNotes();
+  await openNote(copy.id);
+  toast('Duplicated (without the recording, transcript and chat)');
+}
+
+async function moveLecture(n, courseId) {
+  const course = S.courses.find((c) => c.id === courseId);
+  if (!course) return;
+  if (n.id === S.note?.id) stopMic();
+  n.courseId = courseId;
+  n.focusIds = []; // sources belong to the old course
+  await store.put('notes', n);
+  for (const a of await store.byNote('audio', n.id)) await store.put('audio', { ...a, courseId });
+  S.notes = S.notes.filter((x) => x.id !== n.id);
+  toast(`Moved "${n.title}" to ${course.name}`, { action: { label: 'Open it', run: async () => (await selectCourse(courseId), openNote(n.id)) } });
+  if (S.note?.id === n.id) {
+    S.note = null;
+    if (S.notes.length) await openNote(S.notes[0].id);
+    else await newNote();
+  } else renderNoteList();
+}
+
+/** Delete with a few seconds to undo; the recording is only erased once the undo window has passed. */
+async function deleteLecture(n) {
+  if (n.id === S.note?.id) {
+    stopMic();
+    await saveNow();
+  }
+  const snapshot = structuredClone(n);
+  await store.del('notes', n.id);
+  S.notes = S.notes.filter((x) => x.id !== n.id);
+  let undone = false;
+  const eraseAudio = setTimeout(async () => {
+    if (!undone) for (const a of await store.byNote('audio', n.id)) await store.del('audio', a.id);
+  }, 12000);
+  if (S.note?.id === n.id) {
+    S.note = null;
+    if (S.notes.length) await openNote(S.notes[0].id);
+    else await newNote();
+  } else renderNoteList();
+  toast(`Deleted "${n.title}"`, {
+    ms: 10000,
+    action: {
+      label: 'Undo',
+      run: async () => {
+        undone = true;
+        clearTimeout(eraseAudio);
+        await store.put('notes', snapshot);
+        S.notes.push(snapshot);
+        sortNotes();
+        await openNote(snapshot.id);
+        toast('Restored');
+      },
+    },
+  });
 }
 
 async function newNote() {
@@ -291,7 +499,11 @@ async function newNote() {
 
 async function openNote(id) {
   if (inkDirty) inkSave.flush();
-  if (S.note && S.note.id !== id) await saveNow();
+  // Always save first: re-opening the current lecture must never reload an older copy.
+  if (S.note) {
+    rememberPos();
+    await saveNow();
+  }
   stopMic();
   const n = S.notes.find((x) => x.id === id);
   if (!n) return;
@@ -329,7 +541,8 @@ async function openNote(id) {
   renderRecordings();
   loadAudio(n);
   if (window.innerWidth < 1100) els.app.classList.remove('show-sidebar');
-  if (!['preview', 'draw'].includes(getSettings().viewMode)) els.editor.focus();
+  restorePos(n);
+  if (!['preview', 'draw'].includes(getSettings().viewMode)) els.editor.focus({ preventScroll: true });
 }
 
 const scheduleSave = debounce(() => saveNow(), 500);
@@ -368,7 +581,43 @@ function onEdit() {
 
 function updateCounts() {
   const words = (els.editor.value.match(/\S+/g) || []).length;
-  $('#wordCount').textContent = `${words} words`;
+  $('#wordCount').textContent = `${words} words${words > 250 ? ` · ${Math.max(1, Math.round(words / 230))} min read` : ''}`;
+  const n = S.note;
+  if (!n) return;
+  const rec = (S.audio || []).reduce((a, x) => a + (x.duration || 0), 0);
+  const bits = [S.course?.name];
+  if (rec) bits.push(`🔊 ${fmtClock(rec)}`);
+  else if (n.transcript?.length) bits.push(`🎙️ ${n.transcript.length} lines`);
+  if (n.driveLink) bits.push('☁️ in Drive');
+  $('#noteMeta').textContent = bits.filter(Boolean).join(' · ');
+}
+
+// Where you were in each lecture (cursor and scroll), so switching back puts you in the same place.
+const POS_KEY = 'cnt-pos';
+function rememberPos() {
+  if (!S.note) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+    all[S.note.id] = { s: els.editor.selectionStart, e: els.editor.selectionEnd, top: els.editor.scrollTop, at: Date.now() };
+    const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    for (const k of keys.slice(100)) delete all[k];
+    localStorage.setItem(POS_KEY, JSON.stringify(all));
+  } catch {}
+}
+function restorePos(n) {
+  let p = null;
+  try {
+    p = JSON.parse(localStorage.getItem(POS_KEY) || '{}')[n.id];
+  } catch {}
+  const len = els.editor.value.length;
+  if (p && p.e <= len) {
+    els.editor.setSelectionRange(p.s, p.e);
+    requestAnimationFrame(() => (els.editor.scrollTop = p.top));
+  } else {
+    // First time: put the cursor at the end, ready to keep writing.
+    els.editor.setSelectionRange(len, len);
+    requestAnimationFrame(() => (els.editor.scrollTop = els.editor.scrollHeight));
+  }
 }
 
 let previewRaf;
@@ -437,6 +686,8 @@ function toggleClass(force) {
       n.date = today();
       els.date.value = n.date;
     }
+    // One button for class: the timer, the recording and the live transcript start together.
+    if (getSettings().recordWithClass && !micOn()) toggleMic();
   } else if (!start && running) {
     n.classElapsed += Date.now() - n.classResumedAt;
     n.classResumedAt = null;
@@ -448,11 +699,16 @@ function toggleClass(force) {
 
 function renderTimer() {
   const running = !!S.note?.classResumedAt;
+  const rec = getSettings().recordWithClass;
   const btn = $('#classBtn');
   btn.classList.toggle('running', running);
-  btn.textContent = running ? '⏸ Pause class' : classStarted() ? '▶ Resume class' : '▶ Start class';
-  $('#timer').textContent = fmtClock(elapsed());
-  $('#timer').classList.toggle('running', running);
+  btn.classList.toggle('timer-only', !rec);
+  $('#classLabel').textContent = running ? 'Pause' : classStarted() ? 'Resume' : rec ? 'Record class' : 'Start class';
+  $('#timer').textContent = classStarted() ? fmtClock(elapsed()) : '';
+  $('#micBtn').hidden = rec;
+  btn.title = rec
+    ? `${running ? 'Pause' : 'Start'} the class: timer, audio recording and live transcript together (Ctrl+Alt+S)`
+    : `${running ? 'Pause' : 'Start'} the class timer (Ctrl+Alt+S). Recording is separate: 🎙️`;
 }
 setInterval(() => S.note?.classResumedAt && renderTimer(), 1000);
 
@@ -815,11 +1071,21 @@ function explainHere() {
 
 // ---------- Review tools ----------
 
+const TOOL_META = {
+  catchup: { icon: '⏪', desc: 'What was said in the last few minutes (needs the transcript)' },
+  summary: { icon: '📝', desc: 'A clean study summary of the lecture' },
+  gaps: { icon: '🕳️', desc: "Important points you didn't write down" },
+  confusions: { icon: '❓', desc: 'Answers to every line you marked ❓' },
+  quiz: { icon: '🧪', desc: 'Six practice questions, answers hidden' },
+  cleanup: { icon: '🧹', desc: 'Reorganize your notes (you choose whether to replace)' },
+};
+
 function renderReview() {
   const grid = $('#toolGrid');
   grid.innerHTML = '';
   for (const [key, t] of Object.entries(TOOLS)) {
-    const b = h(`<button data-tool="${key}">${esc(t.label)}</button>`);
+    const m = TOOL_META[key] || { icon: '🧠', desc: '' };
+    const b = h(`<button data-tool="${key}" class="tool-card ${S.note?.reviews?.[key] ? 'done' : ''}" title="${esc(m.desc)}"><span class="tc-t">${m.icon} ${esc(t.label)}</span><span class="tc-d">${esc(m.desc)}</span></button>`);
     b.onclick = () => runReview(key);
     grid.appendChild(b);
   }
@@ -1345,6 +1611,7 @@ function settingsDialog() {
         <label class="check"><input type="checkbox" name="webSearch" ${s.webSearch ? 'checked' : ''} /> In Open mode, let the assistant search the web (cited with 🌐; small extra cost per search)</label>
       </fieldset>
       <fieldset><legend>Lecture capture</legend>
+        <label class="check"><input type="checkbox" name="recordWithClass" ${s.recordWithClass ? 'checked' : ''} /> ⏺ Record class also starts the recording and live transcript (off = timer only, with a separate 🎙️ button)</label>
         <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when I press 🎙️ (saved on this device, replay from any timestamp)</label>
         <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> ✨ AI live notes: write formatted notes from the transcript as the lecture happens</label>
         <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
@@ -1406,6 +1673,7 @@ function settingsDialog() {
       recordAudio: f.get('recordAudio') === 'on',
       liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
       aiNotesAuto: f.get('aiNotesAuto') === 'on',
+      recordWithClass: f.get('recordWithClass') === 'on',
       sttEngine: f.get('sttEngine'),
       sttModel: f.get('sttModel'),
       aiNotesEvery: Math.max(20, Number(f.get('aiNotesEvery')) || 45),
@@ -1421,6 +1689,8 @@ function settingsDialog() {
     renderInkBar();
     renderLive();
     renderAiNotes();
+    renderSetup();
+    renderTimer();
     pomo.render();
     ink.redraw();
     closeModal();
@@ -1675,6 +1945,8 @@ function historyDialog() {
 
 function shortcutsDialog() {
   const rows = [
+    ['Ctrl P', 'Command palette: run any command, open any lecture, search inside notes'],
+    ['/', 'At the start of a line: insert a heading, checkbox, definition, table, math…'],
     ['Ctrl K', 'Ask the assistant (selected text comes along)'],
     ['Esc', 'Back to your notes from the Ask box'],
     ['Ctrl E', 'Explain the current line / selection'],
@@ -1710,6 +1982,7 @@ function shortcutsDialog() {
 }
 
 function welcome() {
+  $('.course-row').hidden = true;
   openModal(`<h2>Welcome to Class Notes 📓</h2>
     <p>Take notes in class while an assistant that knows your course material answers your questions, catches you up, and turns your notes into study material.</p>
     <ol>
@@ -1722,6 +1995,38 @@ function welcome() {
     </ol>
     <div class="modal-foot"><button class="primary" id="welcomeGo">Create my first course</button></div>`);
   $('#welcomeGo').onclick = () => courseDialog();
+}
+
+// ---------- Getting-started checklist ----------
+
+function setupSteps() {
+  const s = getSettings();
+  return [
+    { done: !!s.anthropicKey, label: 'Add your Anthropic API key', run: settingsDialog },
+    { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material (Drive or files)', run: () => switchTab('sources') },
+    { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class (⏺ Record class)', run: () => toast('Press ⏺ Record class at the top when the lecture starts.', { ms: 5000 }) },
+    { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something (Ctrl+K)', run: focusAsk },
+    { done: S.cards.length > 0, label: 'Make your first flashcards', run: () => switchTab('review') },
+  ];
+}
+
+function renderSetup() {
+  const card = $('#setupCard');
+  const steps = setupSteps();
+  const done = steps.filter((x) => x.done).length;
+  if (!S.course || getSettings().setupDismissed || done === steps.length) return (card.hidden = true);
+  card.hidden = false;
+  card.innerHTML = `<div class="sc-head">Getting started <span class="muted" style="font-weight:400;margin-left:6px">${done}/${steps.length}</span><span class="grow"></span><button class="icon-btn" data-dismiss title="Hide this checklist">✕</button></div>
+    <div class="sc-bar"><div style="width:${(done / steps.length) * 100}%"></div></div>
+    ${steps.map((x, i) => `<button class="step ${x.done ? 'done' : ''}" data-i="${i}"><span class="dot">${x.done ? '✅' : '○'}</span>${esc(x.label)}</button>`).join('')}`;
+  card.onclick = (e) => {
+    if (e.target.closest('[data-dismiss]')) {
+      setSettings({ setupDismissed: true });
+      return renderSetup();
+    }
+    const i = e.target.closest('[data-i]')?.dataset.i;
+    if (i !== undefined) steps[Number(i)].run();
+  };
 }
 
 // ---------- Lecture templates ----------
@@ -1992,6 +2297,7 @@ async function loadAudio(note) {
 }
 
 function renderRecordings() {
+  updateCounts();
   const box = $('#recBox');
   box.hidden = !S.audio.length;
   if (!S.audio.length) {
@@ -2930,6 +3236,344 @@ function chime() {
   } catch {}
 }
 
+// ---------- Command palette (Ctrl+P) ----------
+// One search box for every action, every lecture in every course, and text inside your notes.
+
+function commands() {
+  const s = getSettings();
+  const running = !!S.note?.classResumedAt;
+  const C = (icon, label, run, keys = '', words = '') => ({ icon, label, run, keys, words });
+  const list = [
+    C('⏺', running ? 'Pause class' : 'Record class (timer + recording + live transcript)', () => toggleClass(), 'Ctrl Alt S', 'start record class timer'),
+    C('🎙️', micOn() ? 'Stop recording + transcript' : 'Record + transcribe only', toggleMic, 'Ctrl Alt M', 'microphone audio'),
+    C('＋', 'New lecture', newNote, 'Ctrl Alt N', 'create note'),
+    C('✍️', 'View: Write', () => setView('edit'), '', 'editor type'),
+    C('◫', 'View: Split (write + formatted)', () => setView('split'), '', 'preview'),
+    C('📖', 'View: Read (formatted)', () => setView('preview'), '', 'preview'),
+    C('✨', 'View: AI notes (written live from the transcript)', () => setView('ai'), '', 'live notes'),
+    C('✏️', 'View: Draw (handwriting)', () => setView('draw'), 'Ctrl Alt D', 'pen sketch handwrite'),
+    C('💬', 'Ask the assistant', focusAsk, 'Ctrl K', 'question chat'),
+    C('✨', 'Explain the current line', explainHere, 'Ctrl E'),
+    C('⏪', 'Catch me up on the last few minutes', () => runReview('catchup'), 'Ctrl Shift U'),
+    ...Object.entries(TOOLS)
+      .filter(([k]) => k !== 'catchup')
+      .map(([k, t]) => C('🧠', t.label, () => runReview(k), '', 'review')),
+    C('✨', 'Live summary now', () => runLive({ manual: true }), 'Ctrl Alt L'),
+    C('✨', 'Update the AI notes now', () => runAiNotes({ manual: true }), 'Ctrl Alt I'),
+    C('🃏', 'Make flashcards from this lecture', generateCards),
+    C('🃏', 'Review flashcards', flashcardsDialog, '', 'study spaced repetition'),
+    C('🎓', 'Study hub: guide, practice test, study plan', studyHub, '', 'exam'),
+    C('📌', 'Deadlines & to-dos', deadlinesDialog, '', 'assignments due'),
+    C(aiMode() === 'closed' ? '🌐' : '📕', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
+    C('↕', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),
+    C('🍅', pomo.running ? 'Pause focus timer' : 'Start focus timer (Pomodoro)', () => pomo.toggle(), '', 'pomodoro'),
+    C(document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙', document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode', toggleTheme, 'Ctrl Alt T', 'theme'),
+    C('⤢', 'Focus mode', () => toggleFocus(), 'Ctrl \\'),
+    C('☰', 'Show / hide sidebar', toggleSidebar, 'Ctrl Alt B'),
+    C('◨', 'Show / hide assistant panel', () => togglePanel(), 'Ctrl Alt J'),
+    C('☁️', 'Save lecture to Google Drive', () => saveToDrive()),
+    C('⬇️', 'Download lecture as Markdown', () => $('#moreMenu [data-act=export-md]').click(), '', 'export'),
+    C('🖨️', 'Print / save as PDF', () => $('#moreMenu [data-act=print]').click(), '', 'pdf export'),
+    C('🕘', 'Restore an earlier version', historyDialog, '', 'history undo'),
+    C('📚', 'Sources: add files or link a Drive folder', () => switchTab('sources'), '', 'drive upload pdf slides'),
+    C('🔊', 'Recordings & transcript', () => switchTab('transcript'), '', 'audio'),
+    C('✎', 'Course settings', () => S.course && courseDialog(S.course)),
+    C('＋', 'New course', () => courseDialog()),
+    ...S.courses.filter((c) => c.id !== S.course?.id).map((c) => C('🎒', `Switch course: ${c.name}`, () => selectCourse(c.id), '', 'course')),
+    C('⚙️', 'Settings (API key, Drive, recording, appearance)', settingsDialog, '', 'preferences key'),
+    C('⌨️', 'Keyboard shortcuts', shortcutsDialog, 'Ctrl /'),
+  ];
+  return list;
+}
+
+/** Fuzzy match: every query word must appear (in order of characters) in the text. Higher = better. */
+function fuzzy(text, q) {
+  text = text.toLowerCase();
+  let score = 0;
+  for (const word of q.toLowerCase().split(/\s+/).filter(Boolean)) {
+    const i = text.indexOf(word);
+    if (i >= 0) {
+      score += 10 - Math.min(i, 9) + (i === 0 || text[i - 1] === ' ' ? 5 : 0);
+      continue;
+    }
+    let p = 0;
+    for (const ch of word) {
+      p = text.indexOf(ch, p);
+      if (p < 0) return 0;
+      p++;
+    }
+    score += 1;
+  }
+  return score;
+}
+
+async function openPalette(initial = '') {
+  if ($('#palette')) return;
+  const all = await store.all('notes');
+  const courseName = Object.fromEntries(S.courses.map((c) => [c.id, c.name]));
+  // The open lecture has unsaved text in the editor: use that.
+  const notes = all.map((n) => (n.id === S.note?.id ? { ...n, content: els.editor.value } : n));
+  const el = h(`<div id="palette" class="palette-wrap" role="dialog" aria-label="Command palette">
+    <div class="palette">
+      <input type="text" id="palIn" placeholder="Type a command, a lecture, or words from your notes…" autocomplete="off" spellcheck="false" />
+      <div class="pal-list" id="palList" role="listbox"></div>
+      <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+    </div></div>`);
+  document.body.appendChild(el);
+  const input = $('#palIn');
+  const list = $('#palList');
+  let items = [];
+  let sel = 0;
+  const close = () => {
+    el.remove();
+    if (getSettings().viewMode !== 'draw') els.editor.focus();
+  };
+  const render = () => {
+    const q = input.value.trim();
+    const cmds = commands();
+    let out = [];
+    if (!q) {
+      out = [
+        ...[...notes].filter((n) => n.courseId === S.course?.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5).map((n) => ({ kind: 'note', note: n })),
+        ...cmds.slice(0, 12).map((c) => ({ kind: 'cmd', cmd: c })),
+      ];
+    } else {
+      const scored = [];
+      for (const c of cmds) {
+        const sc = fuzzy(`${c.label} ${c.words}`, q);
+        if (sc) scored.push({ kind: 'cmd', cmd: c, sc: sc + 2 });
+      }
+      for (const n of notes) {
+        const sc = fuzzy(`${n.title} ${courseName[n.courseId] || ''} ${n.date || ''}`, q);
+        if (sc) scored.push({ kind: 'note', note: n, sc: sc + (n.courseId === S.course?.id ? 3 : 0) });
+      }
+      if (q.length >= 3) {
+        const lq = q.toLowerCase();
+        for (const n of notes) {
+          const text = `${n.content || ''}\n${n.aiNotes || ''}`;
+          const i = text.toLowerCase().indexOf(lq);
+          if (i < 0) continue;
+          const snip = text.slice(Math.max(0, i - 40), i + q.length + 60).replace(/\s+/g, ' ');
+          scored.push({ kind: 'text', note: n, snip, q, index: i < (n.content || '').length ? i : -1, sc: 1 });
+        }
+      }
+      out = scored.sort((a, b) => b.sc - a.sc).slice(0, 40);
+    }
+    items = out;
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    const hl = (t) => (q ? esc(t).replace(new RegExp(`(${q.split(/\s+/).filter(Boolean).map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig'), '<mark>$1</mark>') : esc(t));
+    list.innerHTML = items.length
+      ? items
+          .map((it, i) => {
+            const cls = `pal-item ${i === sel ? 'sel' : ''}`;
+            if (it.kind === 'cmd') return `<div class="${cls}" data-i="${i}"><span class="pi">${it.cmd.icon}</span><span class="pl">${hl(it.cmd.label)}</span>${it.cmd.keys ? `<span class="pk">${it.cmd.keys.split(' ').map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>` : ''}</div>`;
+            if (it.kind === 'note') return `<div class="${cls}" data-i="${i}"><span class="pi">📄</span><span class="pl">${hl(it.note.title || 'Untitled')}<small>${esc(courseName[it.note.courseId] || '')} · ${esc(it.note.date || '')}</small></span></div>`;
+            return `<div class="${cls}" data-i="${i}"><span class="pi">🔎</span><span class="pl"><small>${esc(it.note.title)} · ${esc(courseName[it.note.courseId] || '')}</small>…${hl(it.snip)}…</span></div>`;
+          })
+          .join('')
+      : '<div class="pal-empty">Nothing found. Try fewer words.</div>';
+    list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+  };
+  const run = async (it) => {
+    if (!it) return;
+    close();
+    if (it.kind === 'cmd') return it.cmd.run();
+    if (it.note.courseId !== S.course?.id) await selectCourse(it.note.courseId);
+    if (S.note?.id !== it.note.id) await openNote(it.note.id);
+    if (it.kind === 'text' && it.index < 0) return setView('ai'); // the match is in the AI notes
+    if (it.kind === 'text' && it.index >= 0) {
+      if (['preview', 'draw', 'ai'].includes(getSettings().viewMode)) setView('edit');
+      els.editor.focus();
+      els.editor.setSelectionRange(it.index, it.index + it.q.length);
+      scrollToCaret();
+    }
+  };
+  input.addEventListener('input', () => {
+    sel = 0;
+    render();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') sel = Math.min(items.length - 1, sel + 1);
+    else if (e.key === 'ArrowUp') sel = Math.max(0, sel - 1);
+    else if (e.key === 'Enter') {
+      e.preventDefault(); // otherwise the Enter also lands in the notes once focus moves there
+      return run(items[sel]);
+    }
+    else if (e.key === 'Escape') return close();
+    else return;
+    e.preventDefault();
+    render();
+  });
+  list.addEventListener('mousemove', (e) => {
+    const i = Number(e.target.closest('[data-i]')?.dataset.i);
+    if (!Number.isNaN(i) && i !== sel) {
+      sel = i;
+      $$('.pal-item', list).forEach((x, j) => x.classList.toggle('sel', j === sel));
+    }
+  });
+  list.addEventListener('click', (e) => {
+    const i = e.target.closest('[data-i]')?.dataset.i;
+    if (i !== undefined) run(items[Number(i)]);
+  });
+  el.addEventListener('mousedown', (e) => e.target === el && close());
+  input.value = initial;
+  render();
+  input.focus();
+}
+
+/** Scroll the textarea so the caret is visible (browsers don't do this after setSelectionRange). */
+function scrollToCaret(ta = els.editor) {
+  const { top } = caretCoords(ta, ta.selectionStart);
+  const target = top - ta.clientHeight / 3;
+  ta.scrollTop = Math.max(0, target);
+}
+
+/** Pixel position of a character in a textarea, relative to its content box (mirror-div technique). */
+function caretCoords(ta, pos) {
+  const cs = getComputedStyle(ta);
+  const div = document.createElement('div');
+  for (const p of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize', 'wordSpacing', 'textIndent']) div.style[p] = cs[p];
+  Object.assign(div.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', top: '0', left: '-9999px' });
+  div.textContent = ta.value.slice(0, pos);
+  const span = document.createElement('span');
+  span.textContent = ta.value.slice(pos, pos + 1) || '.';
+  div.appendChild(span);
+  document.body.appendChild(div);
+  const r = { top: span.offsetTop, left: span.offsetLeft, height: parseFloat(cs.lineHeight) || 24 };
+  div.remove();
+  return r;
+}
+
+// ---------- Slash menu ("/" at the start of a line) ----------
+
+const SLASH = [
+  { k: 'h1', icon: 'H1', label: 'Big heading', text: '# ' },
+  { k: 'h2', icon: 'H2', label: 'Heading', text: '## ' },
+  { k: 'h3', icon: 'H3', label: 'Small heading', text: '### ' },
+  { k: 'bullet', icon: '•', label: 'Bullet list', text: '- ' },
+  { k: 'numbered', icon: '1.', label: 'Numbered list', text: '1. ' },
+  { k: 'todo checkbox', icon: '☑', label: 'Checkbox / to-do', text: '- [ ] ' },
+  { k: 'definition flashcard term', icon: '📖', label: 'Definition (becomes a flashcard)', text: '‸ :: ' },
+  { k: 'important star', icon: '⭐', label: 'Important point', text: '⭐ ' },
+  { k: 'confusing question', icon: '❓', label: 'Confusing: explain later', text: '❓ ' },
+  { k: 'deadline assignment exam pin', icon: '📌', label: 'Deadline / exam info', text: '📌 ' },
+  { k: 'timestamp time', icon: '🕒', label: 'Timestamp', text: () => `${getTimestamp()} ` },
+  { k: 'math inline formula', icon: '∑', label: 'Math (inline)', text: '$‸$' },
+  { k: 'math block equation', icon: '∫', label: 'Math (block)', text: '$$\n‸\n$$' },
+  { k: 'table', icon: '▦', label: 'Table', text: '| ‸ |  |\n|---|---|\n|  |  |' },
+  { k: 'quote', icon: '❝', label: 'Quote', text: '> ' },
+  { k: 'code', icon: '</>', label: 'Code block', text: '```\n‸\n```' },
+  { k: 'divider line', icon: '―', label: 'Divider', text: '---\n' },
+  { k: 'ask ai question', icon: '💬', label: 'Ask the assistant…', action: () => focusAsk() },
+  { k: 'explain ai', icon: '✨', label: 'Explain the line above', action: () => explainAbove() },
+  { k: 'draw sketch', icon: '✏️', label: 'Switch to Draw view', action: () => setView('draw') },
+];
+
+const slash = { open: false, start: 0, sel: 0, items: [] };
+
+function explainAbove() {
+  const v = els.editor.value;
+  const lineStart = v.lastIndexOf('\n', els.editor.selectionStart - 1);
+  const prev = v.slice(0, Math.max(0, lineStart)).split('\n').reverse().find((l) => l.trim());
+  if (!prev) return toast('Nothing above to explain.');
+  sendQuestion(QUICK.explain(prev.replace(/^\s*([-*+]|\d+[.)])\s+/, '').trim()), { selection: '' });
+}
+
+function slashUpdate() {
+  const ta = els.editor;
+  const pos = ta.selectionStart;
+  if (pos !== ta.selectionEnd) return slashClose();
+  const v = ta.value;
+  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+  const m = /^(\s*(?:[-*+]\s+)?)\/([\w ]{0,24})$/.exec(v.slice(lineStart, pos));
+  if (!m) return slashClose();
+  const q = m[2].trim().toLowerCase();
+  const items = q
+    ? SLASH.map((it) => ({ it, sc: fuzzy(`${it.k} ${it.label}`, q) }))
+        .filter((x) => x.sc)
+        .sort((a, b) => b.sc - a.sc)
+        .map((x) => x.it)
+    : SLASH;
+  if (!items.length) return slashClose();
+  slash.open = true;
+  slash.start = lineStart + m[1].length;
+  slash.items = items;
+  slash.sel = Math.min(slash.sel, items.length - 1);
+  let menu = $('#slashMenu');
+  if (!menu) {
+    menu = h('<div id="slashMenu" class="slash-menu" role="listbox"></div>');
+    document.body.appendChild(menu);
+    menu.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const i = e.target.closest('[data-i]')?.dataset.i;
+      if (i !== undefined) slashPick(Number(i));
+    });
+  }
+  menu.innerHTML = `<div class="slash-hint">Insert…</div>${items.map((it, i) => `<div class="slash-item ${i === slash.sel ? 'sel' : ''}" data-i="${i}"><span class="si">${it.icon}</span>${esc(it.label)}</div>`).join('')}`;
+  const c = caretCoords(ta, pos);
+  const r = ta.getBoundingClientRect();
+  const top = r.top + c.top - ta.scrollTop + c.height + 4;
+  menu.style.left = `${Math.min(r.left + c.left, window.innerWidth - 270)}px`;
+  menu.style.top = `${Math.min(top, window.innerHeight - Math.min(360, menu.offsetHeight) - 8)}px`;
+  menu.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+function slashClose() {
+  slash.open = false;
+  slash.sel = 0;
+  $('#slashMenu')?.remove();
+}
+
+function slashPick(i) {
+  const it = slash.items[i];
+  const ta = els.editor;
+  const end = ta.selectionStart;
+  slashClose();
+  if (!it) return;
+  ta.setSelectionRange(slash.start, end);
+  if (it.action) {
+    document.execCommand('delete');
+    return it.action();
+  }
+  let text = typeof it.text === 'function' ? it.text() : it.text;
+  const caret = text.indexOf('‸'); // where the cursor goes after inserting
+  if (caret >= 0) text = text.slice(0, caret) + text.slice(caret + 1);
+  if (!document.execCommand('insertText', false, text)) {
+    ta.setRangeText(text, slash.start, end, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (caret >= 0) ta.setSelectionRange(slash.start + caret, slash.start + caret);
+}
+
+function wireSlash() {
+  const ta = els.editor;
+  ta.addEventListener('input', slashUpdate);
+  ta.addEventListener('blur', () => setTimeout(slashClose, 120));
+  ta.addEventListener('scroll', () => slash.open && slashClose());
+  // Capture phase so the menu gets Enter / arrows before the editor's list handling.
+  ta.addEventListener(
+    'keydown',
+    (e) => {
+      if (!slash.open) return;
+      if (e.key === 'ArrowDown') slash.sel = (slash.sel + 1) % slash.items.length;
+      else if (e.key === 'ArrowUp') slash.sel = (slash.sel - 1 + slash.items.length) % slash.items.length;
+      else if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return slashPick(slash.sel);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return slashClose();
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      slashUpdate();
+    },
+    true,
+  );
+}
+
 // ---------- Panel tabs & layout ----------
 
 function switchTab(tab) {
@@ -2995,6 +3639,8 @@ function wire() {
   $('#noteSearch').oninput = renderNoteList;
   $('#settingsBtn').onclick = settingsDialog;
   $('#helpBtn').onclick = shortcutsDialog;
+  $('#paletteBtn').onclick = () => openPalette();
+  els.toast.onclick = () => (els.toast.hidden = true);
   $('#cardsBtn').onclick = flashcardsDialog;
   $('#sidebarToggle').onclick = toggleSidebar;
   $('#focusBtn').onclick = () => toggleFocus();
@@ -3021,6 +3667,7 @@ function wire() {
   $$('#modeSeg button').forEach((b) => (b.onclick = () => setAiMode(b.dataset.mode)));
   wireLive();
   wireAiNotes();
+  wireSlash();
   wireInk();
   wireRecordings();
   pomo.wire();
@@ -3048,6 +3695,7 @@ function wire() {
       return focusAsk();
     }
     if (f === 'catchup') return runReview('catchup');
+    if (f === 'palette') return openPalette();
     if (getSettings().viewMode === 'preview') setView('edit');
     editor.fmt[f]?.();
   };
@@ -3074,14 +3722,14 @@ function wire() {
         setView(prev);
       }, 50);
     } else if (a === 'history') historyDialog();
-    else if (a === 'delete') {
-      if (!confirm(`Delete "${S.note.title}"? This cannot be undone.`)) return;
-      for (const a of await store.byNote('audio', S.note.id)) await store.del('audio', a.id);
-      await store.del('notes', S.note.id);
-      S.notes = S.notes.filter((n) => n.id !== S.note.id);
-      S.note = null;
-      if (S.notes.length) openNote(S.notes[0].id);
-      else newNote();
+    else if (a === 'delete') deleteLecture(S.note);
+    else if (a === 'duplicate') duplicateLecture(S.note);
+    else if (a === 'pin') {
+      S.note.pinned = !S.note.pinned;
+      await persistNote();
+      sortNotes();
+      renderNoteList();
+      toast(S.note.pinned ? 'Pinned to the top of the list' : 'Unpinned');
     }
   };
 
@@ -3134,7 +3782,10 @@ function wire() {
     const k = e.key.toLowerCase();
     if (els.modal.open && !(mod && k === 's')) return;
     if (getSettings().viewMode === 'draw' && inkKeys(e, mod, k)) return;
-    if (mod && !e.shiftKey && !e.altKey && k === 'k') {
+    if (mod && !e.shiftKey && !e.altKey && k === 'p') {
+      e.preventDefault();
+      openPalette();
+    } else if (mod && !e.shiftKey && !e.altKey && k === 'k') {
       e.preventDefault();
       focusAsk();
     } else if (mod && !e.shiftKey && !e.altKey && k === 'e') {
@@ -3213,7 +3864,11 @@ function wire() {
     }
     if (inkDirty) inkSave.flush();
   });
-  document.addEventListener('visibilitychange', () => document.hidden && saveNow());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    rememberPos();
+    saveNow();
+  });
 }
 
 // ---------- Boot ----------
@@ -3232,6 +3887,11 @@ async function init() {
   setInterval(sttWatchdog, 2000);
   await loadCourses();
   renderCourses();
+  // Offline indicator: notes keep saving locally, online features pause.
+  const online = () => ($('#offline').hidden = navigator.onLine);
+  window.addEventListener('online', online);
+  window.addEventListener('offline', online);
+  online();
   if (!S.courses.length) return welcome();
   await selectCourse(s.lastCourseId);
 }
