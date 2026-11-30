@@ -1238,13 +1238,17 @@ function renderSources() {
   v.innerHTML = `
     <div class="box">
       <h4>Google Drive folders <button class="link" id="addFolderBtn">＋ Link folder</button></h4>
-      ${folders.length ? folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder(s) where you keep this course\'s slides, readings and e-class files. Sub-folders are included.</p>'}
+      ${folders.length ? folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder where you keep this course\'s files. Every file inside it is read, sub-folders included, and new files are picked up when you sync.</p>'}
       ${folders.length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
     </div>
     <div class="box">
-      <h4>Add files <button class="link" id="pasteSrcBtn">Paste text</button></h4>
-      <label class="drop-zone" id="dropZone">Drop PDF, Word, PowerPoint, text or Markdown files here, or click to choose.
-        <input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.csv,.html,.htm,.tex,.json" /></label>
+      <h4>Add from this computer <button class="link" id="pasteSrcBtn">Paste text</button></h4>
+      <div class="drop-zone" id="dropZone">Drop files or whole folders here.<br />
+        <span class="row" style="justify-content:center;margin-top:8px">
+          <label class="btn">${icon('folder', 14)} Choose folder<input type="file" id="dirInput" webkitdirectory multiple hidden /></label>
+          <label class="btn">${icon('file', 14)} Choose files<input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.csv,.html,.htm,.tex,.json" /></label>
+        </span>
+        <span class="hint">Every PDF, Word, PowerPoint and text file inside is read, sub-folders included.</span></div>
     </div>
     <div class="box">
       <h4>${S.sources.length} sources · ${kChars(total)} characters</h4>
@@ -1284,6 +1288,8 @@ function renderSources() {
   const dz = $('#dropZone');
   const fi = $('#fileInput');
   fi.onchange = () => addFiles([...fi.files]);
+  const di = $('#dirInput');
+  di.onchange = () => addFiles([...di.files]);
   dz.ondragover = (e) => {
     e.preventDefault();
     dz.classList.add('over');
@@ -1292,7 +1298,7 @@ function renderSources() {
   dz.ondrop = (e) => {
     e.preventDefault();
     dz.classList.remove('over');
-    addFiles([...e.dataTransfer.files]);
+    droppedFiles(e.dataTransfer).then(addFiles);
   };
   $('#srcFilter').oninput = (e) => {
     const q = e.target.value.toLowerCase();
@@ -1319,39 +1325,94 @@ function renderSources() {
   };
 }
 
-async function addFiles(files) {
-  let added = 0;
-  for (const file of files) {
-    if (!canExtract(file.name, file.type)) {
-      toast(`Skipped ${file.name}: unsupported type`, { error: true });
-      continue;
-    }
-    toast(`Reading ${file.name}…`, { ms: 20000 });
-    try {
-      const sections = await extractSections(await file.arrayBuffer(), { name: file.name, mimeType: file.type });
-      const existing = S.sources.find((s) => s.origin === 'upload' && s.name === file.name);
-      const src = {
-        id: existing?.id || uid(),
-        courseId: S.course.id,
-        name: file.name,
-        path: '',
-        origin: 'upload',
-        mimeType: file.type,
-        sections,
-        addedAt: existing?.addedAt || Date.now(),
-        updatedAt: Date.now(),
-        error: sections.length ? '' : 'No text found (scanned PDF or image-only file?)',
-      };
-      await store.put('sources', src);
-      S.sources = S.sources.filter((s) => s.id !== src.id).concat(src);
-      added++;
-    } catch (e) {
-      console.error(e);
-      toast(`Could not read ${file.name}: ${e.message}`, { error: true });
-    }
+// Each item is a File, or { file, path } when it came from a chosen/dropped folder.
+async function addFiles(items) {
+  const course = S.course;
+  const entries = items.map((x) => (x instanceof File ? { file: x, path: relDir(x) } : x));
+  const usable = [];
+  let gdocs = 0;
+  let skipped = 0;
+  for (const e of entries) {
+    const n = e.file.name;
+    if (n.startsWith('.') || n.startsWith('~$') || n === 'desktop.ini') continue; // system / lock files
+    if (/\.(gdoc|gslides|gsheet)$/i.test(n)) gdocs++;
+    else if (!canExtract(n, e.file.type)) skipped++;
+    else usable.push(e);
   }
-  renderSources();
-  if (added) toast(`Added ${added} file${added > 1 ? 's' : ''}`);
+  if (!usable.length) {
+    toast(gdocs ? 'Google Docs, Slides and Sheets on your computer are only shortcuts. Link the folder from Google Drive instead (Link folder, above) so they can be read.' : 'No readable files found. Supported: PDF, Word, PowerPoint, text, Markdown, CSV, HTML.', { error: true, ms: 9000 });
+    return;
+  }
+  const many = usable.length > 1;
+  let added = 0;
+  let failed = 0;
+  let done = 0;
+  const progress = () => many && toast(`Reading ${done + 1} of ${usable.length}: ${usable[Math.min(done, usable.length - 1)].file.name}`, { ms: 60000 });
+  const queue = [...usable];
+  const worker = async () => {
+    while (queue.length) {
+      const { file, path } = queue.shift();
+      if (!many) toast(`Reading ${file.name}…`, { ms: 20000 });
+      else progress();
+      try {
+        const sections = await extractSections(await file.arrayBuffer(), { name: file.name, mimeType: file.type });
+        const existing = S.sources.find((s) => s.origin === 'upload' && s.name === file.name && (s.path || '') === path);
+        const src = {
+          id: existing?.id || uid(),
+          courseId: course.id,
+          name: file.name,
+          path,
+          origin: 'upload',
+          mimeType: file.type,
+          sections,
+          addedAt: existing?.addedAt || Date.now(),
+          updatedAt: Date.now(),
+          error: sections.length ? '' : 'No text found (scanned PDF or image-only file?)',
+        };
+        await store.put('sources', src);
+        if (S.course === course) S.sources = S.sources.filter((s) => s.id !== src.id).concat(src);
+        added++;
+      } catch (e) {
+        console.error(e);
+        failed++;
+        if (!many) toast(`Could not read ${file.name}: ${e.message}`, { error: true });
+      }
+      done++;
+      if (many && done % 5 === 0 && S.course === course) renderSources();
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (S.course === course) renderSources();
+  const extra = [skipped && `${skipped} skipped (unsupported type)`, failed && `${failed} could not be read`, gdocs && `${gdocs} Google Docs shortcuts skipped (link the Drive folder to read those)`].filter(Boolean);
+  toast(`Added ${added} file${added === 1 ? '' : 's'}${extra.length ? ` · ${extra.join(' · ')}` : ''}`, { ms: extra.length ? 8000 : 4000 });
+}
+
+/** Folder part of a file chosen through the folder picker ("Biology/Week 2/"). */
+function relDir(file) {
+  const p = file.webkitRelativePath || '';
+  return p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '';
+}
+
+/** Every file in a drag-and-drop, opening dropped folders (and their sub-folders). */
+async function droppedFiles(dt) {
+  const roots = [...(dt.items || [])].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+  if (!roots.length) return [...dt.files];
+  const out = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej)).catch(() => null);
+      if (file) out.push({ file, path });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      let batch;
+      do {
+        batch = await new Promise((res, rej) => reader.readEntries(res, rej)).catch(() => []);
+        for (const child of batch) await walk(child, `${path}${entry.name}/`);
+      } while (batch.length);
+    }
+  };
+  for (const r of roots) await walk(r, '');
+  return out;
 }
 
 function pasteSource() {
@@ -1422,8 +1483,10 @@ async function syncDrive() {
     const existing = await store.byCourse('sources', course.id);
     const byDrive = new Map(existing.filter((s) => s.driveId).map((s) => [s.driveId, s]));
     const files = [];
+    const skipped = [];
     for (const folder of course.driveFolders) {
-      for (const f of await drive.listFolderFiles(folder.id)) files.push({ ...f, folderId: folder.id, path: `${folder.name}/${f.path}` });
+      setProg(0, 0, `Listing files in ${folder.name}…`);
+      for (const f of await drive.listFolderFiles(folder.id, '', 0, new Set(), skipped)) files.push({ ...f, folderId: folder.id, path: `${folder.name}/${f.path}` });
     }
     const todo = files.filter((f) => byDrive.get(f.id)?.modifiedTime !== f.modifiedTime);
     let done = 0;
@@ -1474,7 +1537,7 @@ async function syncDrive() {
     course.lastSync = Date.now();
     await store.put('courses', course);
     if (S.course === course) S.sources = await store.byCourse('sources', course.id);
-    toast(`Sync done: ${todo.length - failed} updated, ${files.length - todo.length} unchanged${removed ? `, ${removed} removed` : ''}${failed ? `, ${failed} failed (see ⚠️)` : ''}.`, { ms: 5000 });
+    toast(`Sync done: ${todo.length - failed} updated, ${files.length - todo.length} unchanged${removed ? `, ${removed} removed` : ''}${failed ? `, ${failed} failed (marked with a warning)` : ''}${skipped.length ? `, ${skipped.length} skipped (not text: ${[...new Set(skipped.map((f) => (f.name.includes('.') ? f.name.split('.').pop().toLowerCase() : 'other')))].slice(0, 4).join(', ')})` : ''}.`, { ms: skipped.length ? 9000 : 5000 });
   } catch (e) {
     toast(e.message, { error: true, ms: 7000 });
   } finally {
@@ -1497,8 +1560,8 @@ async function folderPicker() {
     <div class="folder-list" id="folderList"><div class="muted">Loading…</div></div>
     <div class="modal-foot"><button data-close>Cancel</button><button class="primary" id="linkHere">Link this folder</button></div>`);
   const list = $('#folderList');
-  const show = async (folders) => {
-    list.innerHTML = folders.length ? '' : '<div class="muted">No folders here.</div>';
+  const show = async (folders, files = []) => {
+    list.innerHTML = folders.length || files.length ? '' : '<div class="muted">This folder is empty.</div>';
     for (const f of folders) {
       const row = h(`<div>${icon('folder', 15)} <span>${esc(f.name)}</span><button class="open link">Link</button></div>`);
       row.onclick = (e) => {
@@ -1508,6 +1571,11 @@ async function folderPicker() {
       };
       list.appendChild(row);
     }
+    const readable = files.filter(drive.isUsable);
+    for (const f of readable.slice(0, 50)) list.appendChild(h(`<div class="file-row">${icon('file', 14)} <span>${esc(f.name)}</span></div>`));
+    if (readable.length > 50) list.appendChild(h(`<div class="file-row muted">…and ${readable.length - 50} more</div>`));
+    const n = readable.length;
+    $('#linkHere').textContent = ['root', 'shared'].includes(crumbs[crumbs.length - 1].id) || crumbs[0].name.startsWith('Search') ? 'Link this folder' : `Link this folder${n ? ` (${n} file${n === 1 ? '' : 's'} here${folders.length ? ' + sub-folders' : ''})` : ''}`;
   };
   const renderCrumbs = () => {
     $('#crumbs').innerHTML = crumbs.map((c, i) => `<button data-i="${i}">${esc(c.name)}</button>`).join(' › ');
@@ -1521,7 +1589,12 @@ async function folderPicker() {
     renderCrumbs();
     list.innerHTML = '<div class="muted">Loading…</div>';
     try {
-      show(await drive.listFolders(crumbs[crumbs.length - 1].id));
+      const id = crumbs[crumbs.length - 1].id;
+      if (['root', 'shared'].includes(id)) show(await drive.listFolders(id));
+      else {
+        const all = await drive.listChildren(id);
+        show(all.filter((f) => f.mimeType === 'application/vnd.google-apps.folder'), all.filter((f) => f.mimeType !== 'application/vnd.google-apps.folder'));
+      }
     } catch (e) {
       list.innerHTML = `<div class="danger">${esc(e.message)}</div>`;
     }

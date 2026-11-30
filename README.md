@@ -107,6 +107,8 @@ Google requires every app that reads your Drive to have its own OAuth "client ID
 
 Then in each course, open **📚 Sources → ＋ Link folder**, pick the course folder (or paste its Drive link), and it syncs. Click **⟳ Sync now** when new files appear.
 
+**Whole folders, not single files.** Link a Drive folder and every readable file inside it is read, sub-folders included; **Sync now** picks up new and changed files. No Drive setup? In **Sources → Add from this computer**, click **Choose folder** (or drop a folder) to read a whole folder from your computer, for example your Google Drive for desktop folder. Google Docs, Slides and Sheets in that folder are only shortcuts on your computer, so link those through Drive instead.
+
 **Supported files:** PDF, Google Docs, Google Slides, Google Sheets (first sheet), Word (.docx), PowerPoint (.pptx, including speaker notes), text, Markdown, CSV and HTML. Scanned PDFs without a text layer show ⚠️ "no text". Run them through OCR first (Drive: right-click → Open with Google Docs).
 
 You can also skip Drive entirely: drop files into the Sources tab, or paste text such as an e-class announcement or the syllabus.

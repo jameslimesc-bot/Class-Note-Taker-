@@ -140,9 +140,15 @@ export function isUsable(f) {
   return [GDOC, GSLIDES, GSHEET].includes(f.mimeType) || canExtract(f.name, f.mimeType);
 }
 
-/** Every usable file under a folder, recursing into sub-folders (path recorded for display). */
-export async function listFolderFiles(folderId, path = '', depth = 0, seen = new Set()) {
-  if (seen.has(folderId) || depth > 6) return [];
+/** Everything directly inside a folder (folders first). */
+export function listChildren(folderId) {
+  return list(`'${folderId}' in parents and trashed=false`);
+}
+
+/** Every usable file under a folder, recursing into sub-folders (path recorded for display).
+ *  Files that can't be read as text (images, videos…) are collected in `skipped`. */
+export async function listFolderFiles(folderId, path = '', depth = 0, seen = new Set(), skipped = []) {
+  if (seen.has(folderId) || depth > 12) return [];
   seen.add(folderId);
   const items = await list(`'${folderId}' in parents and trashed=false`);
   const out = [];
@@ -154,8 +160,9 @@ export async function listFolderFiles(folderId, path = '', depth = 0, seen = new
         continue;
       }
     }
-    if (f.mimeType === FOLDER) out.push(...(await listFolderFiles(f.id, `${path}${f.name}/`, depth + 1, seen)));
+    if (f.mimeType === FOLDER) out.push(...(await listFolderFiles(f.id, `${path}${f.name}/`, depth + 1, seen, skipped)));
     else if (isUsable(f)) out.push({ ...f, path });
+    else skipped.push(f);
   }
   return out;
 }

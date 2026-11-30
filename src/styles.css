@@ -659,3 +659,20 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .pt-exp b.bad { color: var(--danger); }
 .study-tools button { background: var(--surface); box-shadow: var(--shadow-sm); }
 .study-tools button.active { background: var(--accent); color: #fff; box-shadow: none; }
+
+/* Centred / right-aligned list items keep their bullet next to the text */
+.rich li:has(> p[style*='center']), .rich li:has(> p[style*='right']) { list-style-position: inside; }
+.rich li:has(> p[style*='center']) { text-align: center; }
+.rich li:has(> p[style*='right']) { text-align: right; }
+.rich li:has(> p[style*='center']) > p, .rich li:has(> p[style*='right']) > p { display: inline; }
+.rich ul[data-type='taskList'] li:has(p[style*='center']) { justify-content: center; }
+.rich ul[data-type='taskList'] li:has(p[style*='center']) > div { flex: 0 1 auto; }
+.rich ul[data-type='taskList'] li:has(p[style*='right']) { justify-content: flex-end; }
+.rich ul[data-type='taskList'] li:has(p[style*='right']) > div { flex: 0 1 auto; }
+.folder-list .file-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; color: var(--muted); font-size: 12.5px; cursor: default; }
+.folder-list .file-row:hover { background: none; }
+.drop-zone .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; background: var(--fill-2); color: var(--text); font-size: 13px; cursor: pointer; }
+.drop-zone .btn:hover { background: var(--fill); }
+.drop-zone .hint { display: block; margin-top: 8px; }
+.toolbar [data-cmd='explain'] { margin-left: 4px; }
+@container main (min-width: 1100px) { .toolbar [data-cmd='explain'] { margin-left: 14px; } }

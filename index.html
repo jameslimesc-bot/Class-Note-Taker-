@@ -85,6 +85,7 @@
 
         <!-- Formatting bar (Notes view) -->
         <div class="toolbar" id="toolbar" role="toolbar" aria-label="Formatting">
+          <span class="grow"></span>
           <button data-cmd="undo" title="Undo (Ctrl+Z)"><i data-i="undo"></i></button>
           <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)"><i data-i="redo"></i></button>
           <span class="sep"></span>
@@ -133,7 +134,7 @@
             <div class="popover row-pop" data-popover="align" hidden>
               <button data-cmd="align-left" title="Align left (Ctrl+Shift+L)"><i data-i="align-left"></i></button>
               <button data-cmd="align-center" title="Centre (Ctrl+Shift+E)"><i data-i="align-center"></i></button>
-              <button data-cmd="align-right" title="Align right (Ctrl+Shift+R)"><i data-i="align-right"></i></button>
+              <button data-cmd="align-right" title="Align right"><i data-i="align-right"></i></button>
               <button data-cmd="align-justify" title="Justify (Ctrl+Shift+J)"><i data-i="align-justify"></i></button>
             </div>
           </div>
@@ -171,10 +172,10 @@
               <button data-cmd="time"><i data-i="clock"></i> Timestamp <kbd>Ctrl ;</kbd></button>
             </div>
           </div>
-          <span class="grow"></span>
           <button data-cmd="explain" class="text-btn" title="Explain the selection or current line (Ctrl+E)"><i data-i="sparkles"></i><span class="lbl">Explain</span></button>
           <button data-cmd="ask" class="text-btn" title="Ask about anything (Ctrl+K)"><i data-i="chat"></i><span class="lbl">Ask</span></button>
           <button data-cmd="catchup" class="text-btn" title="What did I just miss? (Ctrl+Shift+U)"><i data-i="rewind"></i><span class="lbl">Catch up</span></button>
+          <span class="grow"></span>
         </div>
 
         <div id="editorWrap" class="editor-wrap">
