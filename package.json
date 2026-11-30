@@ -12,7 +12,9 @@
     "@anthropic-ai/sdk": "^1.13.0",
     "@huggingface/transformers": "^4.3.2",
     "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-code-block": "^3.35.1",
     "@tiptap/extension-highlight": "^3.35.1",
+    "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-list": "^3.35.1",
     "@tiptap/extension-mathematics": "^3.35.1",
     "@tiptap/extension-subscript": "^3.35.1",
@@ -31,6 +33,7 @@
     "mammoth": "^1.13.0",
     "marked": "^18.3.0",
     "marked-katex-extension": "^5.1.13",
+    "mermaid": "^12.4.0",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {

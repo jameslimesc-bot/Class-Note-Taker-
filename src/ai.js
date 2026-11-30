@@ -26,6 +26,7 @@ function systemPrompt(course) {
     "- An attached image labelled as the student's sketch page is their handwritten notes and drawings for this lecture. Read it like notes (handwriting, diagrams, annotations on pasted slides).",
     '- Teach, do not just tell: when it helps understanding, connect the idea to what came earlier in the course or give a quick intuition or example.',
     '- Write in Markdown. Use LaTeX with $...$ inline and $$...$$ for display math.',
+    '- When a picture genuinely makes something clearer (a process or cycle, cause and effect, a hierarchy or classification, a timeline, a comparison, or numbers), include a diagram or chart as a ```mermaid code block. Use flowchart (TD or LR), sequenceDiagram, timeline, mindmap, pie, xychart-beta (bar or line) or quadrantChart. Keep it small with short labels, put labels containing punctuation in double quotes, and still explain in text. Skip the diagram when plain text is enough.',
   ]
     .filter((l) => l !== null)
     .join('\n');
@@ -575,6 +576,7 @@ Format like excellent study notes, not a transcript:
 - Short bullets, with nested bullets for details, steps and examples ("e.g. …"). Merge repetition; drop filler, jokes and housekeeping.
 - **Bold** key terms. Write a definition as its own bullet "term :: definition" (these become flashcards).
 - Math and formulas in LaTeX ($…$ inline, $$…$$ display).
+- When the lecturer walks through a process, cycle, hierarchy, timeline or data that is much clearer as a picture, add one small diagram or chart after the bullets as a \`\`\`mermaid code block (flowchart LR/TD, mindmap, timeline, pie or xychart-beta), short labels, labels with punctuation in double quotes. At most one per update, and only when it truly helps.
 - Start a bullet with ⭐ for things the lecturer stresses as important or examinable, 📌 for assignments, deadlines or exam info, and ❓ where the transcript is too garbled to be sure.
 - Fix obvious speech-recognition errors using the course material and context.
 - Only note what the lecturer actually said.${aiMode === 'closed' ? '' : ' If one short clarification would really help, you may add it marked *(added)*.'}
@@ -675,6 +677,39 @@ export async function readHandwriting({ course, image, onUpdate, signal }) {
   ];
   const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 16000 });
   return streamAnswer(params, {}, { onUpdate, signal });
+}
+
+/**
+ * Draw a diagram or chart from a description. Returns Mermaid code.
+ * `fix` = { code, error } asks for a corrected version of code that failed to draw.
+ */
+export async function makeDiagram({ course, sources = [], note, description, kind = 'auto', current = '', fix, aiMode = 'open', signal }) {
+  const ctx = sourceContext(sources, `${description} ${note?.title || ''}`, [], { k: 6 });
+  const parts = [];
+  if (note?.content?.trim()) parts.push(`<student_notes>\n${note.content.slice(-6000)}\n</student_notes>`);
+  if (current.trim()) parts.push(`<current_diagram>\n${current}\n</current_diagram>`);
+  const want = {
+    auto: 'Pick the clearest type: flowchart (TD or LR) for processes and cause and effect, mindmap for concept overviews, timeline for dates, sequenceDiagram for interactions, pie / xychart-beta (bar or line) / quadrantChart for data.',
+    chart: 'Make a chart: pie for parts of a whole, xychart-beta with bar for comparing categories, xychart-beta with line for change over time, quadrantChart for a 2×2 comparison.',
+    diagram: 'Make a diagram: flowchart (TD or LR), mindmap, timeline or sequenceDiagram, whichever fits best.',
+  }[kind] || '';
+  parts.push(
+    fix
+      ? `This Mermaid code failed to draw with the error: ${fix.error}\n<broken>\n${fix.code}\n</broken>\nReturn corrected Mermaid code that draws the same thing.`
+      : `${current.trim() ? 'Change <current_diagram> as follows' : 'Draw'}: ${description}\n\n${want}`,
+  );
+  parts.push(
+    `${modeText(aiMode)}\nRules: valid Mermaid syntax (version 11+). Short labels; wrap any label containing punctuation, brackets or non-ASCII symbols in double quotes. No styling, no classDef, no comments, no code fences. If data is needed and not given, use the student's notes or course material; if none exists, use clearly illustrative values and say so in the title.`,
+  );
+  const out = await structured({
+    course,
+    content: [...ctx.blocks, block(parts.join('\n\n'))],
+    schema: obj({ code: str }),
+    effort: 'low',
+    what: 'the diagram',
+    signal,
+  });
+  return out.code.replace(/^```(?:mermaid)?\s*|```\s*$/g, '').trim();
 }
 
 /** Check that the API key works (tiny request). */

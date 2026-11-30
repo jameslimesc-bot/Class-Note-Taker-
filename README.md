@@ -21,6 +21,8 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - Switch with the toggle in the Ask panel or **Ctrl Alt O**. The choice applies to answers, review tools, live summaries and the Study hub.
 
 **While you take notes (live class)**
+- **Charts, diagrams and pictures.** **Insert → Chart** makes a bar, line or pie chart: type or paste "label, value" rows, or describe it and the AI draws it from your notes and course material. **Insert → Diagram** makes flowcharts, cycles, mind maps, timelines and sequence diagrams: describe it, start from a template, or edit the code. Click **Edit** on any chart or diagram to change it. Paste, drop or insert pictures and screenshots straight into your notes, and send a Draw page to your notes with **To notes**. Diagrams are stored as [Mermaid](https://mermaid.js.org) text, so the assistant can read them.
+- **The assistant draws too.** When a picture makes things clearer (a process, cycle, hierarchy, timeline or numbers), answers and the live AI notes include a diagram or chart. Hover over it and click **Add to notes** to keep it.
 - **Writes the way you type.** Lists continue on Enter, Tab indents, `- ` starts a bullet, `1. ` a numbered list, `[ ] ` a checkbox, `## ` a heading. Smart symbols turn `->` into →, `!=` into ≠, `>=` into ≥. Type `/` for a quick insert menu. Your notes are also kept as Markdown behind the scenes, so the assistant, search, flashcards and exports read them cleanly.
 - **Class timer and timestamps.** Press **▶ Start class**, then **Ctrl ;** stamps `[12:34]` into your notes.
 - **One-key markers.** **Alt I** ⭐ important · **Alt Q** ❓ confusing (explain later) · **Alt A** 📌 assignment or exam info · **Alt D** `term :: definition` (becomes a flashcard).

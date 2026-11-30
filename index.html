@@ -143,8 +143,19 @@
           <button data-cmd="checklist" title="Checklist"><i data-i="checklist"></i></button>
           <span class="sep"></span>
           <button data-cmd="link" title="Link"><i data-i="link"></i></button>
-          <button data-cmd="table" title="Insert table"><i data-i="table"></i></button>
-          <button data-cmd="math" title="Equation (Ctrl+M)"><i data-i="math"></i></button>
+          <div class="pop-wrap">
+            <button data-pop="insert" title="Insert a picture, chart, diagram, table or equation" class="mark-btn"><i data-i="insert"></i><span class="lbl">Insert</span><i data-i="chevron" data-size="12"></i></button>
+            <div class="popover list-pop" data-popover="insert" hidden>
+              <button data-cmd="image"><i data-i="image"></i> Picture <kbd>or paste</kbd></button>
+              <button data-cmd="chart"><i data-i="chart"></i> Chart</button>
+              <button data-cmd="diagram"><i data-i="diagram"></i> Diagram</button>
+              <hr />
+              <button data-cmd="table"><i data-i="table"></i> Table</button>
+              <button data-cmd="math"><i data-i="math"></i> Equation <kbd>Ctrl M</kbd></button>
+              <button data-cmd="rule"><i data-i="rule"></i> Divider</button>
+            </div>
+          </div>
+          <input type="file" id="noteImageInput" accept="image/*" multiple hidden />
           <div class="pop-wrap">
             <button data-pop="more" title="More formatting"><i data-i="more"></i></button>
             <div class="popover list-pop" data-popover="more" hidden>
@@ -227,6 +238,7 @@
               <label class="icon-btn" title="Insert an image or slide screenshot to annotate (or paste with Ctrl+V)"><i data-i="image"></i><input type="file" id="inkImage" accept="image/*" hidden /></label>
               <button id="inkDelImg" class="icon-btn" title="Delete selected image" hidden><i data-i="trash"></i></button>
               <span class="sep"></span>
+              <button id="inkToNotes" class="text-btn" title="Put this page into your typed notes as a picture"><i data-i="image"></i> To notes</button>
               <button id="inkToText" class="text-btn" title="Turn your handwriting into typed notes"><i data-i="type"></i> To text</button>
               <button id="inkAsk" class="text-btn" title="Ask the assistant about this page"><i data-i="chat"></i> Ask</button>
               <span class="grow"></span>

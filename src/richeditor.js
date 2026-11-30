@@ -14,7 +14,18 @@ import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
 import { Placeholder, CharacterCount } from '@tiptap/extensions';
 import { Mathematics, migrateMathStrings } from '@tiptap/extension-mathematics';
+import CodeBlock from '@tiptap/extension-code-block';
 import 'katex/dist/katex.min.css';
+import { DiagramNode, NoteImage } from './diagrams.js';
+
+// ```mermaid blocks open as drawn diagrams; other code blocks stay code.
+const NoteCodeBlock = CodeBlock.extend({
+  parseMarkdown: (token, helpers) => {
+    if ((token.lang || '').trim().toLowerCase() === 'mermaid') return helpers.createNode('diagram', { code: token.text || '' });
+    if (token.raw?.startsWith('```') === false && token.raw?.startsWith('~~~') === false && token.codeBlockStyle !== 'indented') return [];
+    return helpers.createNode('codeBlock', { language: token.lang || null }, token.text ? [helpers.createTextNode(token.text)] : []);
+  },
+});
 
 // Typing shortcuts: -> becomes →, != becomes ≠ and so on (when "Smart symbols" is on).
 const SYMBOLS = [
@@ -122,7 +133,7 @@ const timestampChips = Extension.create({
  * Create the editor inside `mount`. Returns an adapter that the rest of the app uses like the old
  * text box: `value` (Markdown) can be read and set, plus helpers for selections and inserting blocks.
  */
-export function createRichEditor(mount, { placeholder = '', onChange, onSelectionChange, onMathClick, keys = {}, getSettings }) {
+export function createRichEditor(mount, { placeholder = '', onChange, onSelectionChange, onMathClick, onDiagramEdit, onImageFiles, keys = {}, getSettings }) {
   let mdCache = null;
   let silent = 0;
   const editor = new Editor({
@@ -130,6 +141,7 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
+        codeBlock: false,
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
       Markdown.configure({ indentation: { style: 'space', size: 2 } }),
@@ -148,6 +160,9 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
         inlineOptions: { onClick: (node, pos) => onMathClick?.(node, pos, 'inline') },
         blockOptions: { onClick: (node, pos) => onMathClick?.(node, pos, 'block') },
       }),
+      NoteCodeBlock,
+      DiagramNode.configure({ onEdit: (x) => onDiagramEdit?.(x) }),
+      NoteImage,
       timestampChips,
       listHabits,
       smartSymbols(() => getSettings().smartSymbols),
@@ -161,7 +176,23 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
         },
       }),
     ],
-    editorProps: { attributes: { class: 'rich', spellcheck: 'true' } },
+    editorProps: {
+      attributes: { class: 'rich', spellcheck: 'true' },
+      // Pictures pasted or dropped into the notes are added as images.
+      handlePaste: (view, event) => {
+        const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+        if (!files.length || !onImageFiles) return false;
+        onImageFiles(files, null);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const files = [...(event.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
+        if (!files.length || !onImageFiles) return false;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        onImageFiles(files, at?.pos ?? null);
+        return true;
+      },
+    },
     onUpdate: () => {
       mdCache = null;
       if (!silent) onChange?.();
@@ -250,6 +281,30 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
       editor.chain().insertContentAt(pos, md.trim(), { contentType: 'markdown' }).run();
       migrateMathStrings(editor);
     },
+    /** Insert a diagram (Mermaid code) after the current block, or replace the one at `pos`. */
+    setDiagram(code, pos = null) {
+      if (pos != null && editor.state.doc.nodeAt(pos)?.type.name === 'diagram') {
+        editor.chain().focus().command(({ tr }) => {
+          tr.setNodeMarkup(pos, undefined, { code });
+          return true;
+        }).run();
+        return;
+      }
+      api.insertNodeAfterBlock({ type: 'diagram', attrs: { code } });
+    },
+    /** Insert a picture at `pos`, or after the current block. */
+    insertImage(src, pos = null) {
+      if (pos != null) editor.chain().focus().insertContentAt(pos, { type: 'image', attrs: { src } }).run();
+      else api.insertNodeAfterBlock({ type: 'image', attrs: { src } });
+    },
+    insertNodeAfterBlock(node) {
+      const { $from } = editor.state.selection;
+      const empty = $from.parent.isTextblock && !$from.parent.textContent && $from.depth === 1;
+      const pos = empty ? $from.before(1) : $from.depth ? $from.after(1) : editor.state.doc.content.size;
+      const chain = editor.chain().focus();
+      if (empty) chain.deleteRange({ from: $from.before(1), to: $from.after(1) });
+      chain.insertContentAt(pos, [node, { type: 'paragraph' }]).run();
+    },
     /** Add Markdown at the very end of the note. */
     appendBlock(md) {
       editor.chain().insertContentAt(editor.state.doc.content.size, md.trim(), { contentType: 'markdown' }).run();
@@ -331,6 +386,7 @@ function cleanMarkdown(md) {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
+    .replace(/^(&nbsp;|\u00a0)\s*$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

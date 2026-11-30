@@ -3,9 +3,11 @@ import { Marked } from 'marked';
 import markedKatex from 'marked-katex-extension';
 import DOMPurify from 'dompurify';
 import 'katex/dist/katex.min.css';
+import { markedDiagrams } from './diagrams.js';
 
 const md = new Marked({ gfm: true, breaks: true });
 md.use(markedKatex({ throwOnError: false, nonStandard: true }));
+md.use(markedDiagrams);
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export { esc };
