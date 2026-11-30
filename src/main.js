@@ -5,7 +5,7 @@ import { createRichEditor } from './richeditor.js';
 import { renderDiagram, watchDiagramPlaceholders, redrawDiagrams, imageRegistry, imagesUsed, imageFileToDataUrl, DIAGRAM_TEMPLATES, chartFromRows } from './diagrams.js';
 import { icon, hydrateIcons } from './icons.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
-import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram } from './ai.js';
+import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes } from './ai.js';
 import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
 import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
 import { AudioRecorder, recordingSupported } from './recorder.js';
@@ -558,6 +558,11 @@ async function openNote(id) {
   els.date.value = n.date || '';
   for (const [id, src] of Object.entries(n.images || {})) imageRegistry.set(id, src);
   els.editor.load({ html: n.html && n.htmlMd === n.content ? n.html : null, md: n.content });
+  if (n.aiPending?.trim()) {
+    // AI notes written while this lecture wasn't open.
+    els.editor.insertAiNotes(n.aiPending);
+    n.aiPending = '';
+  }
   renderNoteList();
   renderPreview();
   renderChat();
@@ -686,6 +691,7 @@ function setView(mode) {
   $$('.note-head .seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
   $('#toolbar').hidden = mode === 'draw';
   els.editorWrap.classList.toggle('ai-only', mode === 'ai' && !!getSettings().aiOnly);
+  renderAiPlace();
   if (mode === 'ai') {
     $('.note-head [data-view=ai]').classList.remove('dot');
     renderAiNotes();
@@ -1723,6 +1729,8 @@ function settingsDialog() {
         <label class="check"><input type="checkbox" name="recordWithClass" ${s.recordWithClass ? 'checked' : ''} /> Record also starts the recording and live transcript (off = timer only, with a separate microphone button)</label>
         <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when recording starts (saved on this device, replay from any timestamp)</label>
         <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> AI notes: write formatted notes from the transcript as the lecture happens</label>
+        <label>Where the AI notes go <small>One page: the AI adds to your own notes (marked with a thin blue bar), filling in what you missed. Separate: the AI writes its own page, next to yours.</small>
+          <select name="aiNotesPlace"><option value="inline" ${s.aiNotesPlace !== 'separate' ? 'selected' : ''}>Into my notes (one page)</option><option value="separate" ${s.aiNotesPlace === 'separate' ? 'selected' : ''}>A separate AI notes page</option></select></label>
         <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
           <input type="number" name="aiNotesEvery" min="20" max="600" step="5" value="${s.aiNotesEvery}" /></label>
         <label>Live transcription engine <small>Auto uses Chrome/Edge's built-in speech service where it works and the on-device engine everywhere else (Safari, Firefox, Brave, Arc, iPad…), switching automatically if the built-in one fails.</small>
@@ -1782,6 +1790,7 @@ function settingsDialog() {
       recordAudio: f.get('recordAudio') === 'on',
       liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
       aiNotesAuto: f.get('aiNotesAuto') === 'on',
+      aiNotesPlace: f.get('aiNotesPlace') === 'separate' ? 'separate' : 'inline',
       recordWithClass: f.get('recordWithClass') === 'on',
       sttEngine: f.get('sttEngine'),
       sttModel: f.get('sttModel'),
@@ -2574,9 +2583,25 @@ function aiVisible() {
   return getSettings().viewMode === 'ai';
 }
 
+function aiInline() {
+  return getSettings().aiNotesPlace !== 'separate';
+}
+
+/** One page: hide the AI notes view unless this lecture still has a separate AI page; offer to merge it. */
+function renderAiPlace() {
+  const n = S.note;
+  if (!n) return;
+  const has = !!n.aiNotes?.trim();
+  const btn = $('.note-head [data-view=ai]');
+  btn.hidden = aiInline() && !has;
+  if (btn.hidden && getSettings().viewMode === 'ai') setView('edit');
+  $('#mergeBar').hidden = !(aiInline() && has) || (getSettings().viewMode || 'edit') !== 'edit';
+}
+
 function renderAiNotes() {
   const n = S.note;
   if (!n) return;
+  renderAiPlace();
   const s = getSettings();
   const view = s.aiNotesView === 'edit' ? 'edit' : 'read';
   $$('#aiViewSeg button').forEach((b) => b.classList.toggle('active', b.dataset.aiview === view));
@@ -2613,6 +2638,16 @@ function renderAiStatus() {
   const n = S.note;
   const el = $('#aiStatus');
   if (!n || !el) return;
+  const inl = $('#aiInline');
+  if (inl) {
+    const show = aiInline() && getSettings().aiNotesAuto && (S.transcriber || (S.aiBusy && S.aiNote === n));
+    inl.hidden = !show;
+    if (show) {
+      const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + getSettings().aiNotesEvery * 1000 - Date.now()) / 1000));
+      inl.textContent = S.aiBusy && S.aiNote === n ? 'AI is adding notes…' : `AI notes in ${wait}s`;
+      inl.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
+    }
+  }
   el.classList.toggle('busy', !!S.aiBusy);
   if (S.aiBusy && S.aiNote === n) return (el.textContent = 'Writing…');
   if (S.aiError) return (el.textContent = S.aiError);
@@ -2642,6 +2677,7 @@ async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite
   }
   // Very long backlogs (e.g. rewrite) are done in chunks so each part gets proper attention.
   if (fresh.length > 400) fresh = fresh.slice(0, 400);
+  const inline = aiInline() && !rewrite;
   S.aiBusy = true;
   S.aiNote = note;
   S.aiError = '';
@@ -2655,13 +2691,14 @@ async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite
       course: S.course,
       sources: S.sources,
       note: { ...note, content: S.note === note ? els.editor.value : note.content },
-      existing: rewrite ? '' : note.aiNotes || '',
+      existing: inline ? (S.note === note ? els.editor.value : note.content) : rewrite ? '' : note.aiNotes || '',
+      inline,
       fresh,
       focusIds: note.focusIds,
       aiMode: aiMode(),
       signal: S.aiAbort.signal,
       onUpdate: ({ text }) => {
-        if (S.note !== note) return;
+        if (S.note !== note || inline) return;
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(() => {
           const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 120;
@@ -2678,6 +2715,19 @@ async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite
     let out = r.text.trim();
     if (r.stopReason === 'refusal') out = '';
     if (/^\(nothing new\)\s*$/i.test(out)) out = '';
+    if (inline) {
+      note.aiNotesUntil = fresh.at(-1).at;
+      if (out && S.note === note) {
+        els.editor.insertAiNotes(out);
+        await saveNow();
+      } else if (out) {
+        note.aiPending = `${note.aiPending || ''}\n\n${out}`;
+        note.updatedAt = Date.now();
+        await store.put('notes', note);
+      } else await store.put('notes', note);
+      if (note.transcript.some((t) => t.at > note.aiNotesUntil) && fresh.length === 400) setTimeout(() => runAiNotes({ note, minWords: 1 }), 200);
+      return;
+    }
     const base = rewrite ? '' : note.aiNotes || ''; // includes any edits made while the AI was writing
     let add = '';
     if (out) add = (base && !base.endsWith('\n') ? '\n' : '') + (base.trim() && /^#/.test(out) ? '\n' : '') + out + '\n';
@@ -2775,11 +2825,9 @@ function wireAiNotes() {
     menu.hidden = true;
     const n = S.note;
     if (!a || !n) return;
-    if (a === 'copy') {
-      if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
-      els.editor.appendBlock(`## AI notes\n${n.aiNotes.trim()}`);
-      toast('Copied into your notes (end of the page)');
-    } else if (a === 'replace') {
+    if (a === 'merge') mergeIntoNotes();
+    else if (a === 'copy') addAiBelow();
+    else if (a === 'replace') {
       if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
       if (!confirm('Replace your own notes with the AI notes? Your current notes are kept in ⋯ → Restore earlier version.')) return;
       n.history.push({ at: Date.now(), content: els.editor.value });
@@ -4313,4 +4361,120 @@ function openDiagramEditor({ code = '', pos = null, kind = 'auto' } = {}) {
     els.editor.editor.chain().focus().deleteRange({ from: pos, to: pos + 1 }).run();
   };
   if (code) preview();
+}
+
+
+// ---------- One page: merging the AI notes into your own ----------
+
+$('#mergeGo').onclick = () => mergeIntoNotes();
+$('#mergeBelow').onclick = () => addAiBelow();
+$('#mergeView').onclick = () => setView('ai');
+
+const normLine = (l) =>
+  l
+    .replace(/^\s*(#+|[-*+]|\d+[.)]|>)\s*/, '')
+    .replace(/^\[[ xX]\]\s*/, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/** Lines of my notes the merged version dropped (so nothing of mine can get lost). */
+function missingLines(mine, merged) {
+  const have = normLine(merged.split('\n').map(normLine).join(' '));
+  const out = [];
+  let fence = false;
+  for (const raw of mine.split('\n')) {
+    if (/^```/.test(raw.trim())) fence = !fence;
+    if (fence || /^```/.test(raw.trim())) continue;
+    const l = normLine(raw);
+    if (l.length > 3 && !have.includes(l)) out.push(raw.trim());
+  }
+  return out;
+}
+
+async function addAiBelow() {
+  const n = S.note;
+  if (!n?.aiNotes?.trim()) return toast('No AI notes yet.');
+  if (getSettings().viewMode !== 'edit') setView('edit');
+  n.history.push({ at: Date.now(), content: els.editor.value, html: els.editor.html });
+  els.editor.editor.commands.blur();
+  els.editor.insertAiNotes(n.aiNotes);
+  n.aiNotesArchive = n.aiNotes;
+  n.aiNotes = '';
+  await saveNow();
+  renderAiNotes();
+  toast('The AI notes are now at the end of your notes, marked with a blue bar. One page from here on.', { ms: 6000 });
+}
+
+async function mergeIntoNotes() {
+  const n = S.note;
+  if (!n?.aiNotes?.trim()) return toast('No AI notes to merge.');
+  if (!getSettings().anthropicKey) return addAiBelow();
+  const mine = els.editor.value;
+  if (!mine.trim()) {
+    // Nothing of mine yet: the AI notes simply become the page.
+    n.history.push({ at: Date.now(), content: mine, html: els.editor.html });
+    els.editor.value = n.aiNotes;
+    n.aiNotesArchive = n.aiNotes;
+    n.aiNotes = '';
+    onEdit();
+    await saveNow();
+    renderAiNotes();
+    if (getSettings().viewMode !== 'edit') setView('edit');
+    return toast('Done: one page.');
+  }
+  openModal(
+    `<h2>Merge into one page <button class="icon-btn" data-close>${icon('x')}</button></h2>
+     <p class="hint">Your notes, with everything from the AI notes that you didn't already have added in the right places. Everything you wrote is kept.</p>
+     <div class="md merge-out" id="mergeOut"><p class="muted">Merging…</p></div>
+     <div class="modal-foot"><button data-close>Cancel</button><button id="mergeBelow2">Just add the AI notes below instead</button><button class="primary" id="mergeUse" disabled>Use this</button></div>`,
+    { wide: true },
+  );
+  const out = $('#mergeOut');
+  $('#mergeBelow2').onclick = () => {
+    S.mergeAbort?.abort();
+    closeModal();
+    addAiBelow();
+  };
+  S.mergeAbort = new AbortController();
+  let raf;
+  try {
+    const r = await mergeNotes({
+      course: S.course,
+      mine,
+      ai: n.aiNotes,
+      aiMode: aiMode(),
+      signal: S.mergeAbort.signal,
+      onUpdate: ({ text }) => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => out.isConnected && (out.innerHTML = renderMarkdown(text || '…')));
+      },
+    });
+    cancelAnimationFrame(raf);
+    if (!out.isConnected) return;
+    let merged = r.text.trim();
+    if (r.stopReason === 'max_tokens') throw new Error('The notes are too long to merge in one go. Use "Just add the AI notes below" instead.');
+    const lost = missingLines(mine, merged);
+    if (lost.length) merged += `\n\n## Also in my notes\n${lost.map((l) => (/^[-*+]|^\d+[.)]|^#/.test(l) ? l : `- ${l}`)).join('\n')}`;
+    out.innerHTML = renderMarkdown(merged);
+    const use = $('#mergeUse');
+    use.disabled = false;
+    use.onclick = async () => {
+      closeModal();
+      if (S.note !== n) return;
+      n.history.push({ at: Date.now(), content: mine, html: els.editor.html });
+      els.editor.value = merged;
+      n.aiNotesArchive = n.aiNotes;
+      n.aiNotes = '';
+      onEdit();
+      await saveNow();
+      renderAiNotes();
+      if (getSettings().viewMode !== 'edit') setView('edit');
+      toast('Merged into one page. ⋯ → History to see your notes as they were.', { ms: 6000 });
+    };
+  } catch (e) {
+    cancelAnimationFrame(raf);
+    if (out.isConnected && !e.aborted) out.innerHTML = `<p class="danger">${esc(e.message)}</p>`;
+  }
 }

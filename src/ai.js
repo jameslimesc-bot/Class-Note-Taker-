@@ -554,22 +554,26 @@ export async function liveSummary({ course, sources, note, transcript, sinceAt, 
  * Write the next part of the lecture notes from the newest transcript lines.
  * Returns only the Markdown to append; the existing notes (including the student's edits) are never rewritten.
  */
-export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', onUpdate, signal }) {
+export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', inline = false, onUpdate, signal }) {
   const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')}`;
   const ctx = sourceContext(sources, query, focusIds, { k: 8 });
   const content = [...ctx.blocks];
   const parts = [];
   parts.push(`<notes_so_far>\n${existing.trim() ? (existing.length > 9000 ? '…' + existing.slice(-9000) : existing) : '(empty: this is the start of the lecture)'}\n</notes_so_far>`);
-  if (note?.content?.trim()) parts.push(`<student_own_notes>\n${note.content.slice(-3000)}\n</student_own_notes>`);
+  if (!inline && note?.content?.trim()) parts.push(`<student_own_notes>\n${note.content.slice(-3000)}\n</student_own_notes>`);
   parts.push(`<new_transcript>\n${fresh.map((t) => `[${t.clock}] ${t.text}`).join('\n')}\n</new_transcript>`);
   content.push(block(parts.join('\n')));
   content.push(
     block(
       `${modeText(aiMode)}
 
-You are writing the student's lecture notes LIVE, a minute or so behind the lecturer, from a speech-recognition transcript. <notes_so_far> is the notes document as it stands; the student may have edited it, and their edits are authoritative: keep their structure and wording, never repeat or contradict them.
+${inline
+  ? `You are adding to the student's lecture notes LIVE, a minute or so behind the lecturer, from a speech-recognition transcript. <notes_so_far> is the student's one notes page: what they are typing themselves during class, plus what you added earlier. Their own notes are authoritative.
 
-Write ONLY the Markdown to append to the end of <notes_so_far>, covering what is said in <new_transcript>. No preamble, no closing remarks, and do not repeat anything already in the notes.
+Write ONLY the Markdown to add to the page, covering what is said in <new_transcript>. Complement the student: do not repeat points they already wrote (even in other words); add what they missed, and the structure around it. No preamble, no closing remarks.`
+  : `You are writing the student's lecture notes LIVE, a minute or so behind the lecturer, from a speech-recognition transcript. <notes_so_far> is the notes document as it stands; the student may have edited it, and their edits are authoritative: keep their structure and wording, never repeat or contradict them.
+
+Write ONLY the Markdown to append to the end of <notes_so_far>, covering what is said in <new_transcript>. No preamble, no closing remarks, and do not repeat anything already in the notes.`}
 
 Format like excellent study notes, not a transcript:
 - If the lecturer is still on the topic of the last heading, continue with bullets and no new heading. When a new topic starts, add "## Topic name [mm:ss]" using the transcript time where it starts.
@@ -586,6 +590,23 @@ If nothing substantive was said (silence, small talk, logistics already noted), 
   );
   const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 8000 });
   return streamAnswer(params, ctx.map, { onUpdate, signal });
+}
+
+/** Merge the student's own notes and the AI's live notes into one set of notes (Markdown). */
+export async function mergeNotes({ course, mine, ai, aiMode = 'open', onUpdate, signal }) {
+  const content = [
+    block(`<my_notes>\n${mine || '(empty)'}\n</my_notes>\n\n<ai_notes>\n${ai}\n</ai_notes>`),
+    block(`${modeText(aiMode)}
+
+Merge these into ONE set of lecture notes.
+- <my_notes> are the student's own notes. Keep every point they wrote, in their own words (fix only obvious typos). You may move a point under the heading where it belongs.
+- <ai_notes> were written by AI from the lecture transcript. Add everything from them that my notes don't already cover, in the right place, without repeating anything.
+- Order by the flow of the lecture; use "## Topic [mm:ss]" headings where the notes have them, bullets underneath.
+- Keep exactly as written: ⭐ ❓ 📌 markers, "term :: definition" lines, [mm:ss] timestamps, checklist items "- [ ]", LaTeX, \`\`\`mermaid diagrams, and image lines like ![…](img:…).
+Output only the merged Markdown, no preamble.`),
+  ];
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 32000 });
+  return streamAnswer(params, {}, { onUpdate, signal });
 }
 
 // ---------- Study hub (works across many lectures) ----------

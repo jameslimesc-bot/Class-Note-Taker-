@@ -1,6 +1,6 @@
 // The notes editor: formatted as you type (like Word or Pages), saved as HTML for full fidelity and as
 // Markdown for everything else in the app (AI, search, flashcards, deadlines, exports).
-import { Editor, Extension, InputRule } from '@tiptap/core';
+import { Editor, Extension, InputRule, Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
@@ -17,6 +17,18 @@ import { Mathematics, migrateMathStrings } from '@tiptap/extension-mathematics';
 import CodeBlock from '@tiptap/extension-code-block';
 import 'katex/dist/katex.min.css';
 import { DiagramNode, NoteImage } from './diagrams.js';
+
+// Notes the AI wrote live into your page. Shown with a thin accent bar so you can tell them apart;
+// edit them like anything else. In Markdown they are just their contents.
+const AiBlock = Node.create({
+  name: 'aiBlock',
+  group: 'block',
+  content: 'block+',
+  defining: false,
+  parseHTML: () => [{ tag: 'div[data-type="ai-block"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'ai-block', class: 'ai-block', title: 'Written by the AI from the lecture' }), 0],
+  renderMarkdown: (node, h) => h.renderChildren(node.content, '\n\n'),
+});
 
 // ```mermaid blocks open as drawn diagrams; other code blocks stay code.
 const NoteCodeBlock = CodeBlock.extend({
@@ -161,6 +173,7 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
         blockOptions: { onClick: (node, pos) => onMathClick?.(node, pos, 'block') },
       }),
       NoteCodeBlock,
+      AiBlock,
       DiagramNode.configure({ onEdit: (x) => onDiagramEdit?.(x) }),
       NoteImage,
       timestampChips,
@@ -305,6 +318,30 @@ export function createRichEditor(mount, { placeholder = '', onChange, onSelectio
       if (empty) chain.deleteRange({ from: $from.before(1), to: $from.after(1) });
       chain.insertContentAt(pos, [node, { type: 'paragraph' }]).run();
     },
+    /**
+     * Add notes written by the AI. If you are typing near the end of the page they go just above
+     * the line you are on, so you can keep typing undisturbed; otherwise at the end.
+     */
+    insertAiNotes(md) {
+      const parsed = editor.markdown.parse(md.trim());
+      const content = (parsed?.content || []).filter(Boolean);
+      if (!content.length) return;
+      const { doc, selection } = editor.state;
+      let pos = doc.content.size;
+      const $f = selection.$from;
+      if (editor.isFocused && $f.depth >= 1 && $f.index(0) >= doc.childCount - 2) pos = $f.before(1);
+      // A trailing empty paragraph stays last, so there is always a line to type on below.
+      const last = doc.lastChild;
+      if (pos === doc.content.size && last?.type.name === 'paragraph' && !last.textContent) pos -= last.nodeSize;
+      silent++;
+      // Right after an earlier AI block: continue that block rather than starting a new one.
+      if (editor.state.doc.resolve(pos).nodeBefore?.type.name === 'aiBlock') editor.chain().insertContentAt(pos - 1, content, { updateSelection: false }).run();
+      else editor.chain().insertContentAt(pos, { type: 'aiBlock', content }, { updateSelection: false }).run();
+      migrateMathStrings(editor);
+      silent--;
+      mdCache = null;
+      onChange?.();
+    },
     /** Add Markdown at the very end of the note. */
     appendBlock(md) {
       editor.chain().insertContentAt(editor.state.doc.content.size, md.trim(), { contentType: 'markdown' }).run();
@@ -387,6 +424,7 @@ function cleanMarkdown(md) {
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
     .replace(/^(&nbsp;|\u00a0)\s*$/gm, '')
+    .replace(/\\\[(\d{1,2}:\d{2}(?::\d{2})?)\\\]/g, '[$1]') // timestamps are text, not links
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

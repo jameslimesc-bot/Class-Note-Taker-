@@ -189,6 +189,7 @@
           <span class="grow"></span>
         </div>
 
+        <div id="mergeBar" class="merge-bar" hidden><span>This lecture also has a separate page of AI notes.</span><span class="grow"></span><button id="mergeGo" class="primary small">Merge into one page</button><button id="mergeBelow" class="small">Add below</button><button id="mergeView" class="link">View</button></div>
         <div id="editorWrap" class="editor-wrap">
           <div id="editor" class="editor-scroll"></div>
           <div id="preview" class="md preview"></div>
@@ -207,7 +208,8 @@
               <div class="menu-wrap">
                 <button id="aiMore" class="icon-btn" title="More"><i data-i="more"></i></button>
                 <div id="aiMenu" class="menu" hidden>
-                  <button data-ai="copy"><i data-i="copy"></i> Copy into my notes</button>
+                  <button data-ai="merge"><i data-i="sparkles"></i> Merge into my notes (one page)</button>
+                  <button data-ai="copy"><i data-i="copy"></i> Add below my notes</button>
                   <button data-ai="replace"><i data-i="file"></i> Use as my notes (replace)</button>
                   <button data-ai="redo"><i data-i="refresh"></i> Rewrite from the full transcript</button>
                   <hr />
@@ -251,6 +253,7 @@
         </div>
         <footer class="status">
           <span id="saveState">Saved</span>
+          <span id="aiInline" class="ai-inline" hidden></span>
           <span id="wordCount"></span>
           <span id="offline" class="offline" hidden title="Your notes still save on this device. The assistant, transcription service and Google Drive need the internet.">Offline</span>
           <span id="ctxMode" class="muted"></span>
