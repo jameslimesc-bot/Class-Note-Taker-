@@ -31,7 +31,7 @@ export const DEFAULTS = {
   sttEngine: 'auto', // auto | browser | ondevice
   sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
-  aiNotesEvery: 45, // seconds between AI live-note updates
+  aiNotesEvery: 30, // seconds between AI live-note updates
   driveSync: false, // keep the whole library in Google Drive and sync it across devices
   driveSyncAudio: true, // include audio recordings in the sync
   aiNotesPlace: 'inline', // 'inline' = the AI writes into your notes page; 'separate' = its own AI notes page
@@ -51,6 +51,7 @@ export function getSettings() {
   if (!cache) {
     try {
       cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+      if (cache.aiNotesEvery === 45) cache.aiNotesEvery = 30; // the old default: AI notes now update more often
     } catch {
       cache = { ...DEFAULTS };
     }

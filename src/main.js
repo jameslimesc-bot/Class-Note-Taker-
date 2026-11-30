@@ -827,7 +827,9 @@ function startTranscriber(note, engine) {
   };
   let t;
   handlers.onState = (state, detail) => onSttState(t, note, engine, state, detail);
-  if (engine === 'browser') t = new LiveTranscriber({ lang: s.speechLang, track: S.micStream?.getAudioTracks()[0] || null, ...handlers });
+  // Chrome's speech service opens the microphone itself: handing it the shared track made Chrome end
+  // that track at every session restart, which also stopped the recording.
+  if (engine === 'browser') t = new LiveTranscriber({ lang: s.speechLang, ...handlers });
   else {
     t = new OnDeviceTranscriber({
       lang: s.speechLang,
@@ -2431,6 +2433,13 @@ async function startRecorder(note) {
   renderMicState(true);
   try {
     await rec.start({ id: uid(), courseId: note.courseId, noteId: note.id, startElapsed: elapsed() }, S.micStream);
+    // If the microphone feed ever drops (device change, the browser ending it), keep recording on a fresh one.
+    rec.stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (S.recorder !== rec || !S.micActive || S.micNote !== note) return;
+      S.micStream = null;
+      Promise.resolve(stopRecorder()).finally(() => S.micActive && S.micNote === note && startRecorder(note));
+      toast('The microphone feed dropped; recording continues in a new part.');
+    });
   } catch (e) {
     if (S.recorder === rec) S.recorder = null;
     $('#recState').hidden = true;
@@ -2741,7 +2750,7 @@ function renderAiRow() {
   else {
     const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + s.aiNotesEvery * 1000 - Date.now()) / 1000));
     const words = wordCount(fresh);
-    text = words < 25 ? `listening… (${words} new words)` : wait ? `next update in ${wait}s` : 'updating…';
+    text = words < 15 ? `listening… (${words} new words)` : wait ? `next update in ${wait}s` : 'updating…';
   }
   st.textContent = text;
   st.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
@@ -2858,7 +2867,7 @@ function aiNotesTick() {
   const last = Math.max(S.aiLastRun || 0, S.aiMicAt || 0);
   if (Date.now() - last < s.aiNotesEvery * 1000) return;
   const fresh = n.transcript.filter((t) => t.at > (n.aiNotesUntil || 0));
-  if (wordCount(fresh) >= 25) runAiNotes({ note: n });
+  if (wordCount(fresh) >= 15) runAiNotes({ note: n });
 }
 
 function wireAiNotes() {

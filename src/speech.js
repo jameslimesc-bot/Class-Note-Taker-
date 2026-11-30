@@ -25,7 +25,7 @@ const ROLLOVER_MS = 45000; // roll over at the first pause after this long
 // Continuous audio with no pauses (fast talkers, a recording, background music) can keep Chrome
 // on one never-ending draft that it never finalizes, so nothing reaches the transcript. Force a
 // fresh session after this long; the draft is saved as a line and listening resumes at once.
-const MAX_DRAFT_MS = 12000;
+const MAX_DRAFT_MS = 10000;
 const FATAL = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar']);
 
 export class LiveTranscriber {
