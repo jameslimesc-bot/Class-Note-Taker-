@@ -13,6 +13,7 @@ import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
 import { sourceChars } from './retrieval.js';
 import { extractSections, canExtract, textToSections } from './extract.js';
 import * as drive from './drive.js';
+import { syncLibrary, lastSync, folderLink } from './sync.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -533,10 +534,11 @@ async function newNote() {
   els.title.focus();
 }
 
-async function openNote(id) {
-  if (inkDirty) inkSave.flush();
+async function openNote(id, { skipSave = false } = {}) {
+  if (inkDirty && !skipSave) inkSave.flush();
   // Always save first: re-opening the current lecture must never reload an older copy.
-  if (S.note) {
+  // (skipSave: the stored copy was just updated from Google Drive and is the newer one.)
+  if (S.note && !skipSave) {
     rememberPos();
     await saveNow();
   }
@@ -613,6 +615,7 @@ async function saveNow() {
   $('#saveState').textContent = 'Saved';
   renderNoteList();
   if (getSettings().driveAutoSave && n.driveFileId) driveAutoSave();
+  scheduleLibSync();
 }
 const persistNote = () => S.note && store.put('notes', S.note);
 
@@ -1121,7 +1124,7 @@ const TOOL_META = {
   gaps: { icon: 'search', desc: "Important points you didn't write down" },
   confusions: { icon: 'question', desc: 'Answers to every line you marked as confusing' },
   quiz: { icon: 'check', desc: 'Six practice questions, answers hidden' },
-  cleanup: { icon: 'sparkles', desc: 'Reorganize your notes (you choose whether to replace)' },
+  cleanup: { icon: 'wand', desc: 'Rewrite in one standard format (preview first)' },
 };
 
 function renderReview() {
@@ -1752,6 +1755,9 @@ function settingsDialog() {
           <input type="text" name="googleClientId" value="${esc(s.googleClientId)}" placeholder="1234-abc.apps.googleusercontent.com" /></label>
         <label class="check"><input type="checkbox" name="driveAutoSave" ${s.driveAutoSave ? 'checked' : ''} /> Keep notes I've saved to Drive updated automatically (every minute while I type)</label>
         <div class="row"><button type="button" id="driveConnectBtn">${drive.isConnected() ? '✓ Connected' : 'Connect Google Drive'}</button></div>
+        <label class="check"><input type="checkbox" name="driveSync" ${s.driveSync ? 'checked' : ''} /> <span><b>Keep my library in my Google Drive</b> and sync it across my devices: courses, lectures (with pictures and drawings), course files and flashcards, in <i>Class Notes/App library</i>. Your API key and settings stay on each device.</span></label>
+        <label class="check"><input type="checkbox" name="driveSyncAudio" ${s.driveSyncAudio !== false ? 'checked' : ''} /> Include audio recordings (uses more Drive space)</label>
+        <div class="row"><button type="button" id="libSyncNow">Sync now</button><span class="hint" id="libSyncInfo">${lastSync() ? `Last synced ${ago(lastSync())}.` : 'Not synced yet.'}${folderLink() ? ` <a href="${folderLink()}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</span></div>
       </fieldset>
       <fieldset><legend>Writing</legend>
         <div class="row">
@@ -1781,6 +1787,8 @@ function settingsDialog() {
       transcriptMinutes: Number(f.get('transcriptMinutes')) || 10,
       googleClientId: f.get('googleClientId').trim(),
       driveAutoSave: f.get('driveAutoSave') === 'on',
+      driveSync: f.get('driveSync') === 'on',
+      driveSyncAudio: f.get('driveSyncAudio') === 'on',
       theme: f.get('theme'),
       editorFont: f.get('editorFont'),
       fontSize: Number(f.get('fontSize')) || 16,
@@ -1837,6 +1845,11 @@ function settingsDialog() {
     } catch (err) {
       toast(err.message, { error: true, ms: 7000 });
     }
+  };
+  $('#libSyncNow').onclick = () => {
+    setSettings({ googleClientId: read().googleClientId, driveSync: true, driveSyncAudio: $('[name=driveSyncAudio]', els.modalBody).checked });
+    $('[name=driveSync]', els.modalBody).checked = true;
+    syncNow({ manual: true });
   };
   $('#exportBtn').onclick = async () => download(`class-notes-backup-${today()}.json`, JSON.stringify(await exportAll()), 'application/json');
   $('#importInput').onchange = async (e) => {
@@ -3429,7 +3442,8 @@ function commands() {
     C('cloud', 'Save lecture to Google Drive', () => saveToDrive()),
     C('download', 'Download lecture as Markdown', () => $('#moreMenu [data-act=export-md]').click(), '', 'export'),
     C('print', 'Print / save as PDF', () => $('#moreMenu [data-act=print]').click(), '', 'pdf export'),
-    C('sparkles', 'Rewrite and standardize notes', () => openRewrite(), '', 'clean up tidy format reset standard cornell outline'),
+    C('wand', 'Rewrite and standardize notes', () => openRewrite(), '', 'clean up tidy format reset standard cornell outline'),
+    C('cloud', 'Sync library with Google Drive', () => syncNow({ manual: true }), '', 'backup cloud devices'),
     C('history', 'Restore an earlier version', historyDialog, '', 'history undo'),
     C('library', 'Sources: add files or link a Drive folder', () => switchTab('sources'), '', 'drive upload pdf slides'),
     C('audio', 'Recordings & transcript', () => switchTab('transcript'), '', 'audio'),
@@ -3604,7 +3618,7 @@ const SLASH = [
   { k: 'code', label: 'Code block', icon: 'code', run: (c) => c.toggleCodeBlock() },
   { k: 'divider line rule', label: 'Divider', icon: 'rule', run: (c) => c.setHorizontalRule() },
   { k: 'ask ai question', label: 'Ask the assistant', icon: 'chat', action: () => focusAsk() },
-  { k: 'rewrite standardize tidy clean format', label: 'Rewrite and standardize notes', icon: 'sparkles', action: () => openRewrite() },
+  { k: 'rewrite standardize tidy clean format', label: 'Rewrite and standardize notes', icon: 'wand', action: () => openRewrite() },
   { k: 'explain ai', label: 'Explain the line above', icon: 'sparkles', action: () => explainAbove() },
   { k: 'draw sketch', label: 'Switch to Draw', icon: 'pencil', action: () => setView('draw') },
 ];
@@ -4200,6 +4214,10 @@ async function init() {
   window.addEventListener('online', online);
   window.addEventListener('offline', online);
   online();
+  setTimeout(() => syncNow({ startup: true }), 1500);
+  setInterval(() => syncNow({ background: true }), 5 * 60000);
+  document.addEventListener('visibilitychange', () => document.hidden && S.libDirty && syncNow({ background: true }));
+  renderSyncBtn();
   if (!S.courses.length) return welcome();
   await selectCourse(s.lastCourseId);
 }
@@ -4519,7 +4537,7 @@ function openRewrite() {
        .join('')}</div>
      <div class="row"><input id="rwExtra" placeholder="Anything else? e.g. British spelling, add a glossary at the end" style="flex:1" /></div>
      <label class="check"><input type="checkbox" id="rwFill" ${s.rewriteFill ? 'checked' : ''} /> Fill small gaps from the course material (marked <i>(added)</i>)</label>
-     <div class="row"><button class="primary" id="rwGo">${icon('sparkles', 14)} Rewrite</button><span class="hint" id="rwMsg"></span><span class="grow"></span>
+     <div class="row"><button class="primary" id="rwGo">${icon('wand', 14)} Rewrite</button><span class="hint" id="rwMsg"></span><span class="grow"></span>
        <div class="seg small" id="rwView" hidden><button data-v="new" class="active">Rewritten</button><button data-v="old">Original</button></div></div>
      <div class="md merge-out" id="rwOut" hidden></div>
      <div class="modal-foot"><button data-close>Cancel</button><button id="rwNew" disabled>Save as a new lecture</button><button class="primary" id="rwUse" disabled>Replace my notes</button></div>`,
@@ -4585,7 +4603,7 @@ function openRewrite() {
     } finally {
       if ($('#rwGo')) {
         $('#rwGo').disabled = false;
-        $('#rwGo').innerHTML = `${icon('sparkles', 14)} Rewrite again`;
+        $('#rwGo').innerHTML = `${icon('wand', 14)} Rewrite again`;
       }
     }
   };
@@ -4614,3 +4632,137 @@ function openRewrite() {
 function withImages(md) {
   return (md || '').replace(/\]\(img:([a-z0-9]+)/g, (m, id) => (imageRegistry.has(id) ? `](${imageRegistry.get(id)}` : m));
 }
+
+
+// ---------- Library sync with Google Drive ----------
+
+const scheduleLibSync = debounce(() => syncNow({ background: true }), 90000);
+function markLibDirty() {
+  S.libDirty = true;
+  renderSyncBtn();
+}
+
+function renderSyncBtn() {
+  const b = $('#libSyncBtn');
+  if (!b) return;
+  const s = getSettings();
+  let ic = 'cloud';
+  let title = 'Keep your library in your Google Drive (click to set up)';
+  let cls = 'off';
+  if (s.driveSync) {
+    if (S.libSyncing) [ic, title, cls] = ['cloud', 'Syncing with Google Drive…', 'busy'];
+    else if (S.libSyncError) [ic, title, cls] = ['cloud-alert', `Sync problem: ${S.libSyncError}. Click to try again.`, 'error'];
+    else if (!drive.isConnected()) [ic, title, cls] = ['cloud-off', 'Sync paused: click to sign in to Google Drive', 'paused'];
+    else [ic, title, cls] = ['cloud-check', `Synced with Google Drive${lastSync() ? ` ${ago(lastSync())}` : ''}. Click to sync now.`, 'ok'];
+  }
+  if (b.dataset.ic !== ic) {
+    b.dataset.ic = ic;
+    b.innerHTML = icon(ic);
+  }
+  b.title = title;
+  b.className = `icon-btn sync-btn ${cls}`;
+}
+
+/**
+ * Sync the library. manual: from a click (may open Google sign-in). startup/background: only when
+ * already signed in, otherwise the cloud icon shows "paused" until you click it.
+ */
+async function syncNow({ manual = false } = {}) {
+  const s = getSettings();
+  if (!s.driveSync && !manual) return;
+  if (!s.driveSync && manual) return syncSetup();
+  if (S.libSyncing) return manual && toast('Already syncing…');
+  if (!drive.isConnected()) {
+    if (!manual) return renderSyncBtn();
+    try {
+      await drive.connect();
+    } catch (e) {
+      S.libSyncError = e.message;
+      renderSyncBtn();
+      return toast(e.message, { error: true, ms: 7000 });
+    }
+  }
+  if (!navigator.onLine) return manual && toast('You are offline. Your notes are safe on this device and will sync later.');
+  S.libSyncing = true;
+  S.libSyncError = '';
+  S.libDirty = false;
+  renderSyncBtn();
+  const info = () => $('#libSyncInfo');
+  try {
+    if (S.note) await saveNow();
+    const res = await syncLibrary({
+      includeAudio: s.driveSyncAudio !== false,
+      // A recording that is still being made is synced once it's finished.
+      skip: (type, rec) => type === 'audio' && !!S.recorder && rec.noteId === S.note?.id,
+      onProgress: (m) => info() && (info().textContent = m),
+      confirmMassDelete: async (n) => confirm(`Google Drive says ${n} items were deleted on another device. Delete them here too?\n\nCancel keeps them (they will be uploaded again).`),
+    });
+    if (res.changed.size) await refreshAfterSync(res.changed);
+    const parts = [res.down && `${res.down} updated from Drive`, res.up && `${res.up} uploaded`, res.removed && `${res.removed} removed`, res.conflicts && `${res.conflicts} edited on two devices (the newer version kept, the other is in History)`].filter(Boolean);
+    if (manual) toast(parts.length ? `Synced: ${parts.join(', ')}.` : 'Everything is in sync.', { ms: 5000 });
+    else if (res.down || res.conflicts) toast(`Synced from Google Drive: ${parts.join(', ')}.`);
+    if (info()) info().innerHTML = `Last synced just now. <a href="${folderLink()}" target="_blank" rel="noopener">Open in Drive</a>`;
+  } catch (e) {
+    console.error(e);
+    S.libSyncError = e.message.replace(/^Google Drive: /, '');
+    if (manual) toast(`Sync failed: ${S.libSyncError}`, { error: true, ms: 7000 });
+    if (info()) info().textContent = `Sync failed: ${S.libSyncError}`;
+  } finally {
+    S.libSyncing = false;
+    renderSyncBtn();
+  }
+}
+
+/** Show what came in from Drive without interrupting a recording. */
+async function refreshAfterSync(changed) {
+  await loadCourses();
+  if (!S.course || !S.courses.some((c) => c.id === S.course.id)) {
+    if (S.recorder || S.transcriber) return renderCourses();
+    renderCourses();
+    if (!S.courses.length) return;
+    if ($('#welcomeGo')) closeModal(); // a new device: your library just arrived
+    toast('Your library was loaded from Google Drive.');
+    return selectCourse(S.courses[0].id);
+  }
+  S.course = S.courses.find((c) => c.id === S.course.id);
+  renderCourses();
+  S.notes = await store.byCourse('notes', S.course.id);
+  S.sources = await store.byCourse('sources', S.course.id);
+  S.cards = await store.byCourse('cards', S.course.id);
+  sortNotes();
+  renderNoteList();
+  renderSources();
+  renderDue();
+  const cur = S.note?.id;
+  if (cur && changed.has(`notes/${cur}`) && !S.recorder && !S.transcriber) {
+    const still = S.notes.find((n) => n.id === cur);
+    if (still) await openNote(cur, { skipSave: true });
+    else if (S.notes[0]) await openNote(S.notes[0].id, { skipSave: true });
+  }
+}
+
+function syncSetup() {
+  openModal(`<h2>Keep your library in Google Drive <button class="icon-btn" data-close>${icon('x')}</button></h2>
+    <p>Your courses, lectures (with pictures and drawings), course files, flashcards and recordings are saved to <b>Class Notes/App library</b> in your own Google Drive, and kept in sync on every device where you open this app and sign in.</p>
+    <ul class="hint">
+      <li>Only you can see it: it's in your Drive, and the app can only open files it created.</li>
+      <li>Changes sync automatically every few minutes while you're signed in. Click the cloud icon (bottom left) to sync right away.</li>
+      <li>On another device: open the app, add the same Google Client ID in Settings, and click the cloud icon.</li>
+      <li>Your Anthropic API key and settings are not uploaded; add the key on each device.</li>
+    </ul>
+    <label class="check"><input type="checkbox" id="syncAudio" ${getSettings().driveSyncAudio !== false ? 'checked' : ''} /> Include audio recordings (uses more Drive space)</label>
+    <div class="modal-foot"><button data-close>Not now</button><button class="primary" id="syncStart">Turn on and sync</button></div>`);
+  $('#syncStart').onclick = () => {
+    if (!getSettings().googleClientId) {
+      closeModal();
+      toast('First add your Google OAuth Client ID in Settings → Google Drive (see the README).', { error: true, ms: 8000 });
+      return settingsDialog();
+    }
+    setSettings({ driveSync: true, driveSyncAudio: $('#syncAudio').checked });
+    closeModal();
+    syncNow({ manual: true });
+  };
+}
+
+$('#libSyncBtn').onclick = () => syncNow({ manual: true });
+setInterval(renderSyncBtn, 60000);

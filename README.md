@@ -132,7 +132,9 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 7. Before the exam: **🎓 Study hub** → study guide, practice tests, *My weak spots* and a study plan.
 
 ## Privacy
-- Notes, drawings, sources, transcripts, recordings and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive. (The backup file holds everything except audio recordings, which can be large; download those from the Lecture tab.)
+- **Where your data lives.** There is no server behind this app. Notes, drawings, pictures, sources, transcripts, recordings and flashcards live in your browser's IndexedDB on this device; settings (including your API key) in its local storage. AI requests go straight from your browser to Anthropic with your key.
+- **Keep your library in Google Drive (recommended).** Click the cloud icon at the bottom left, or Settings → Google Drive → *Keep my library in my Google Drive*. Your courses, lectures (with pictures and drawings), course files, flashcards and, if you like, recordings are saved to **Class Notes/App library** in your own Drive and kept in sync on every device where you open the app and sign in (add the same Google Client ID there). It syncs every few minutes while you're signed in and when you leave the page; the cloud icon shows the state (green: synced, grey: click to sign in, red: a problem). If the same lecture was edited on two devices, the newer version is kept and the other is in ⋯ → Restore earlier version. Your API key and settings are not uploaded.
+- You can also use **Settings → Export backup** for a single backup file (everything except audio recordings).
 - In Open mode with web search on, your question is used to search the web through the Anthropic API.
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.

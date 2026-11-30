@@ -6,7 +6,7 @@ import {
   Maximize2, Ellipsis, Pause, Mic, PenLine, FileText, Search, Plus, GraduationCap, Layers, CalendarCheck, Timer, Moon, Sun,
   Keyboard, Settings, X, ChevronDown, Pencil, Eraser, Hand, Image, Download, Trash2, Copy, Cloud, Printer, History, ArrowUp,
   RefreshCw, Columns2, Library, AudioLines, Brain, Check, Play, Palette, Type, BookMarked, Hash, CaseSensitive, Notebook,
-  Folder, TriangleAlert, ExternalLink, Square, Globe, ChartColumn, Workflow, SquarePlus,
+  Folder, TriangleAlert, ExternalLink, Square, Globe, ChartColumn, Workflow, SquarePlus, WandSparkles, CloudOff, CloudAlert, CloudCheck,
 } from 'lucide';
 
 const ICONS = {
@@ -18,7 +18,7 @@ const ICONS = {
   sparkles: Sparkles, chat: MessageCircle, rewind: Rewind, command: Command, menu: Menu, panel: PanelRight,
   focus: Maximize2, more: Ellipsis, pause: Pause, mic: Mic, pen: PenLine, file: FileText, search: Search, plus: Plus,
   study: GraduationCap, cards: Layers, deadlines: CalendarCheck, timer: Timer, moon: Moon, sun: Sun, keyboard: Keyboard,
-  settings: Settings, x: X, chevron: ChevronDown, pencil: Pencil, eraser: Eraser, hand: Hand, image: Image, chart: ChartColumn, diagram: Workflow, insert: SquarePlus,
+  settings: Settings, x: X, chevron: ChevronDown, pencil: Pencil, eraser: Eraser, hand: Hand, image: Image, chart: ChartColumn, wand: WandSparkles, 'cloud-off': CloudOff, 'cloud-alert': CloudAlert, 'cloud-check': CloudCheck, diagram: Workflow, insert: SquarePlus,
   download: Download, trash: Trash2, copy: Copy, cloud: Cloud, print: Printer, history: History, send: ArrowUp,
   refresh: RefreshCw, columns: Columns2, library: Library, audio: AudioLines, brain: Brain, check: Check, play: Play,
   palette: Palette, type: Type, bookmark: BookMarked, hash: Hash, font: CaseSensitive, notebook: Notebook,

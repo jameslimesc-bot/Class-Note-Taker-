@@ -228,3 +228,35 @@ export async function saveNoteToDrive({ title, markdown, courseName, fileId }) {
     `--${boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n${markdown}\r\n--${boundary}--`;
   return api(url, { method, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
 }
+
+
+// ---------- Library sync (see sync.js) ----------
+
+/** "Class Notes/App library" in My Drive (created if needed). */
+export async function libraryFolder() {
+  const root = await findOrCreateFolder('Class Notes');
+  return findOrCreateFolder('App library', root);
+}
+
+/** Every file in a folder. */
+export function listFiles(folderId) {
+  return list(`'${folderId}' in parents and trashed=false`, { orderBy: 'name', pageSize: 1000 });
+}
+
+export async function downloadFile(id, as = 'json') {
+  const res = await api(`/files/${id}?alt=media`, { raw: true });
+  return as === 'blob' ? res.blob() : as === 'text' ? res.text() : res.json();
+}
+
+/** Create (no id) or replace (id) a file's contents. `data` is a string or Blob. */
+export async function uploadFile({ id, name, parent, data, mime = 'application/json' }) {
+  const b = 'cnt' + Math.random().toString(36).slice(2);
+  const meta = id ? { name } : { name, parents: [parent] };
+  const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, data, `\r\n--${b}--`]);
+  const url = `https://www.googleapis.com/upload/drive/v3/files${id ? '/' + id : ''}?uploadType=multipart&fields=id,modifiedTime`;
+  return api(url, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body });
+}
+
+export async function deleteFile(id) {
+  await api(`/files/${id}`, { method: 'DELETE', raw: true });
+}

@@ -751,3 +751,11 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .rich .diagram-node { overflow: visible; }
 .rich .diagram-node .diagram-art { overflow-x: auto; }
 .merge-out img { max-height: 220px; width: auto; max-width: 100%; display: block; margin: 8px auto; border-radius: 8px; }
+
+/* ---------- Drive sync button ---------- */
+.sync-btn.ok { color: var(--ok, #34c759); }
+.sync-btn.paused { color: var(--muted); }
+.sync-btn.error { color: var(--danger); }
+.sync-btn.busy svg { animation: pulse 1.2s ease-in-out infinite; color: var(--accent); }
+.check span i { font-style: normal; font-weight: 500; }
+.menu button { text-align: left; }

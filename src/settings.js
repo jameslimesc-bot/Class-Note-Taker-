@@ -32,6 +32,8 @@ export const DEFAULTS = {
   sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
   aiNotesEvery: 45, // seconds between AI live-note updates
+  driveSync: false, // keep the whole library in Google Drive and sync it across devices
+  driveSyncAudio: true, // include audio recordings in the sync
   aiNotesPlace: 'inline', // 'inline' = the AI writes into your notes page; 'separate' = its own AI notes page
   aiNotesView: 'read', // read (formatted) | edit
   aiOnly: false, // AI notes view: hide my own notes column

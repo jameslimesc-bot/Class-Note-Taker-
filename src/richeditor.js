@@ -426,6 +426,8 @@ function cleanMarkdown(md) {
     .replace(/&amp;/g, '&')
     .replace(/^(&nbsp;|\u00a0)\s*$/gm, '')
     .replace(/\\\[(\d{1,2}:\d{2}(?::\d{2})?)\\\]/g, '[$1]') // timestamps are text, not links
+    // Other text in brackets too, unless it could turn into a link or a checkbox.
+    .replace(/\\\[([^\]\n]{2,}?)\\\](?![(\[:])/g, '[$1]')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
