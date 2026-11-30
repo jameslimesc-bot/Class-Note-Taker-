@@ -8,7 +8,7 @@ import { renderMarkdown, plainWithCites, esc } from './render.js';
 import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes, rewriteNotes, REWRITE_STYLES } from './ai.js';
 import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
 import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
-import { AudioRecorder, recordingSupported } from './recorder.js';
+import { AudioRecorder, recordingSupported, openMic } from './recorder.js';
 import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
 import { sourceChars } from './retrieval.js';
 import { extractSections, canExtract, textToSections } from './extract.js';
@@ -788,8 +788,21 @@ function toggleMic() {
   S.micActive = true;
   S.micNote = note;
   renderMicState(true);
+  startMic(note);
+}
+
+/** Open the microphone once and share it between the live transcript and the recording. */
+async function startMic(note) {
+  let stream = null;
+  try {
+    stream = recordingSupported ? await openMic() : null;
+  } catch {
+    /* each part will ask for the microphone itself and report the problem */
+  }
+  if (!S.micActive || S.micNote !== note) return stream?.getTracks().forEach((t) => t.stop());
+  S.micStream = stream;
   startTranscriber(note, sttEngine());
-  // Start the recorder a moment later so the two don't grab the microphone at the same instant
+  // Start the recorder a moment later so the two don't start at the same instant
   // (on some computers that made the browser's live transcription fail).
   if (getSettings().recordAudio && recordingSupported) setTimeout(() => S.micActive && S.micNote === note && !S.recorder && startRecorder(note), 700);
 }
@@ -811,10 +824,11 @@ function startTranscriber(note, engine) {
   };
   let t;
   handlers.onState = (state, detail) => onSttState(t, note, engine, state, detail);
-  if (engine === 'browser') t = new LiveTranscriber({ lang: s.speechLang, ...handlers });
+  if (engine === 'browser') t = new LiveTranscriber({ lang: s.speechLang, track: S.micStream?.getAudioTracks()[0] || null, ...handlers });
   else {
     t = new OnDeviceTranscriber({
       lang: s.speechLang,
+      stream: S.micStream,
       model: s.sttModel,
       ...handlers,
       onProgress: (f, total) => t === S.transcriber && setSttStatus(`⬇️ Downloading the speech model: ${Math.round(f * 100)}% of ${Math.round(total / 1e6)} MB (first time only; recording already running)`, 'busy'),
@@ -874,7 +888,10 @@ function stopMic() {
   S.transcriber = null;
   // Write up whatever the lecturer said since the last AI-notes update.
   if (hadTranscript && note && getSettings().aiNotesAuto) setTimeout(() => runAiNotes({ note, minWords: 5 }), 1500);
-  stopRecorder();
+  const stream = S.micStream;
+  S.micStream = null;
+  // Close the shared microphone once the recording has written its last piece.
+  Promise.resolve(stopRecorder()).finally(() => stream?.getTracks().forEach((t) => t.stop()));
   renderMicState(false);
   setSttStatus('');
   $('#interim').textContent = '';
@@ -2387,6 +2404,13 @@ async function startRecorder(note) {
       if (S.note === note) {
         S.audio = S.audio.filter((a) => a.id !== seg.id).concat(seg).sort((a, b) => a.startedAt - b.startedAt);
         renderRecordings();
+        // The player holds a saved copy of the recording so far: swap in the longer one while it is paused.
+        const p = $('#player');
+        if (S.playerSeg?.id === seg.id && p.paused) {
+          const at = p.currentTime;
+          const ended = p.ended;
+          loadSeg(seg).then((pl) => { if (!ended) pl.currentTime = at; }).catch(() => {});
+        }
       }
     },
     onLevel: (v) => {
@@ -2398,7 +2422,7 @@ async function startRecorder(note) {
   $('#recState').hidden = false;
   renderMicState(true);
   try {
-    await rec.start({ id: uid(), courseId: note.courseId, noteId: note.id, startElapsed: elapsed() });
+    await rec.start({ id: uid(), courseId: note.courseId, noteId: note.id, startElapsed: elapsed() }, S.micStream);
   } catch (e) {
     if (S.recorder === rec) S.recorder = null;
     $('#recState').hidden = true;
@@ -2412,7 +2436,7 @@ function stopRecorder() {
   S.recorder = null;
   $('#recState').hidden = true;
   // Accidental taps make useless 1-second parts: drop anything shorter than 3 seconds.
-  r?.stop().then(async (seg) => {
+  return r?.stop().then(async (seg) => {
     if (!seg || seg.duration >= 3000) return;
     (S.discardedAudio ||= new Set()).add(seg.id);
     await store.del('audio', seg.id);
@@ -2557,6 +2581,19 @@ function wireRecordings() {
   };
   // Play the lecture straight through: when one recording ends, continue with the next.
   $('#player').addEventListener('ended', () => {
+    // Still recording this one? Grab everything recorded so far and keep playing from here.
+    const r = S.recorder;
+    if (r?.segment && r.segment.id === S.playerSeg?.id) {
+      r.flush();
+      const seg = { ...r.segment };
+      const at = $('#player').currentTime;
+      if (seg.blob && seg.duration > (S.playerSegDur || 0) + 1000)
+        loadSeg(seg).then((pl) => {
+          pl.currentTime = at;
+          pl.play().catch(() => {});
+        });
+      return;
+    }
     const i = S.audio.findIndex((a) => a.id === S.playerSeg?.id);
     if (i >= 0 && S.audio[i + 1]) playSeg(S.audio[i + 1], 0);
   });

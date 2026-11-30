@@ -4,6 +4,17 @@
 
 export const recordingSupported = typeof window !== 'undefined' && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
 
+/**
+ * One microphone stream shared by the recording and the live transcript.
+ * Echo cancellation and noise suppression are off on purpose: echo cancellation removes anything
+ * coming out of this computer's own speakers (an online lecture, a video, Zoom), which made the
+ * recording and transcript cut in and out; noise suppression also chops out speech over background
+ * sound or music. Automatic volume stays on so a quiet lecturer is still loud enough.
+ */
+export function openMic() {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
+}
+
 function pickMime() {
   const options = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
   return options.find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
@@ -20,8 +31,10 @@ export class AudioRecorder {
     this.rec = null;
   }
 
-  async start(segment) {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  async start(segment, stream) {
+    // Use the shared microphone stream when given (it is closed by whoever opened it).
+    this.ownStream = !stream || !stream.getAudioTracks().some((t) => t.readyState === 'live');
+    this.stream = this.ownStream ? await openMic() : stream;
     const mimeType = pickMime();
     this.rec = new MediaRecorder(this.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
     this.chunks = [];
@@ -31,7 +44,7 @@ export class AudioRecorder {
       if (e.data?.size) this.chunks.push(e.data);
       if (Date.now() - this.lastFlush > 20000) this.flush();
     };
-    this.rec.start(5000);
+    this.rec.start(2000);
     this._meter();
     return this.segment;
   }
@@ -49,7 +62,7 @@ export class AudioRecorder {
       if (!this.rec || this.rec.state === 'inactive') return resolve(null);
       this.rec.onstop = () => {
         this.flush();
-        this.stream?.getTracks().forEach((t) => t.stop());
+        if (this.ownStream) this.stream?.getTracks().forEach((t) => t.stop());
         this.audioCtx?.close().catch(() => {});
         this.rec = null;
         resolve(this.segment);

@@ -27,7 +27,8 @@ function getWorker() {
 }
 
 export class OnDeviceTranscriber {
-  constructor({ lang = 'en-US', model = 'base', onFinal, onInterim, onState, onProgress }) {
+  constructor({ lang = 'en-US', model = 'base', onFinal, onInterim, onState, onProgress, stream = null }) {
+    this.shared = stream;
     this.language = (lang || 'en').split('-')[0].toLowerCase();
     this.model = MODELS[model] ? model : 'base';
     this.onFinal = onFinal;
@@ -74,7 +75,9 @@ export class OnDeviceTranscriber {
     this.wanted = true;
     this.onState?.('loading');
     // Ask for the mic first so recording/transcribing starts right away; the model loads alongside.
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const shared = this.shared?.getAudioTracks().some((t) => t.readyState === 'live');
+    this.ownStream = !shared;
+    this.stream = shared ? this.shared : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
     this._capture();
     try {
       this.device = await this.load();
@@ -94,7 +97,7 @@ export class OnDeviceTranscriber {
     this.proc?.disconnect();
     this.src?.disconnect();
     this.ctx?.close().catch(() => {});
-    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.ownStream) this.stream?.getTracks().forEach((t) => t.stop());
     this.proc = this.src = this.ctx = this.stream = null;
     if (!this.busy && !this.queue.length) this.onInterim?.('');
     this.onState?.('off');

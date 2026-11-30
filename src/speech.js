@@ -25,8 +25,11 @@ const ROLLOVER_MS = 45000; // roll over at the first pause after this long
 const FATAL = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar']);
 
 export class LiveTranscriber {
-  constructor({ lang = 'en-US', onFinal, onInterim, onState }) {
+  constructor({ lang = 'en-US', onFinal, onInterim, onState, track = null }) {
     this.lang = lang;
+    // Newer Chrome can listen to a microphone track we give it (the shared one, with echo
+    // cancellation off); older versions ignore it and open the microphone themselves.
+    this.track = track;
     this.onFinal = onFinal;
     this.onInterim = onInterim;
     this.onState = onState;
@@ -125,9 +128,16 @@ export class LiveTranscriber {
       else this._spawn();
     };
     this.rec = rec;
+    const track = this.track?.readyState === 'live' ? this.track : null;
     try {
-      rec.start();
+      if (track) rec.start(track);
+      else rec.start();
     } catch (err) {
+      if (track) {
+        // This browser can't use our track: let it open the microphone itself instead.
+        this.track = null;
+        return setTimeout(() => this.wanted && this._spawn(attempt), 0);
+      }
       // The previous session may not have fully released the mic yet: retry quickly.
       if (attempt < 5 && this.wanted) setTimeout(() => this.wanted && this._spawn(attempt + 1), 150);
       else this._giveUp(err?.message || 'could-not-start');
