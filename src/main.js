@@ -5,7 +5,7 @@ import { createRichEditor } from './richeditor.js';
 import { renderDiagram, watchDiagramPlaceholders, redrawDiagrams, imageRegistry, imagesUsed, imageFileToDataUrl, DIAGRAM_TEMPLATES, chartFromRows } from './diagrams.js';
 import { icon, hydrateIcons } from './icons.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
-import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes } from './ai.js';
+import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES, makeDiagram, mergeNotes, rewriteNotes, REWRITE_STYLES } from './ai.js';
 import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
 import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
 import { AudioRecorder, recordingSupported } from './recorder.js';
@@ -421,7 +421,7 @@ function renameInline(n) {
   input.onblur = () => finish(true);
 }
 
-async function duplicateLecture(n) {
+async function duplicateLecture(n, over = null) {
   const copy = {
     ...structuredClone(n),
     id: uid(),
@@ -439,12 +439,14 @@ async function duplicateLecture(n) {
     classResumedAt: null,
     driveFileId: null,
     driveLink: null,
+    ...(over ? { ...over, html: null, htmlMd: '' } : {}),
   };
   await store.put('notes', copy);
   S.notes.push(copy);
   sortNotes();
   await openNote(copy.id);
-  toast('Duplicated (without the recording, transcript and chat)');
+  toast(over ? 'Saved as a new lecture. The original is unchanged.' : 'Duplicated (without the recording, transcript and chat)');
+  return copy;
 }
 
 async function moveLecture(n, courseId) {
@@ -1128,7 +1130,7 @@ function renderReview() {
   for (const [key, t] of Object.entries(TOOLS)) {
     const m = TOOL_META[key] || { icon: 'brain', desc: '' };
     const b = h(`<button data-tool="${key}" class="tool-card ${S.note?.reviews?.[key] ? 'done' : ''}" title="${esc(m.desc)}"><span class="tc-t">${icon(m.icon, 15)} ${esc(t.label)}</span><span class="tc-d">${esc(m.desc)}</span></button>`);
-    b.onclick = () => runReview(key);
+    b.onclick = () => (key === 'cleanup' ? openRewrite() : runReview(key));
     grid.appendChild(b);
   }
   const out = $('#reviewOut');
@@ -3427,6 +3429,7 @@ function commands() {
     C('cloud', 'Save lecture to Google Drive', () => saveToDrive()),
     C('download', 'Download lecture as Markdown', () => $('#moreMenu [data-act=export-md]').click(), '', 'export'),
     C('print', 'Print / save as PDF', () => $('#moreMenu [data-act=print]').click(), '', 'pdf export'),
+    C('sparkles', 'Rewrite and standardize notes', () => openRewrite(), '', 'clean up tidy format reset standard cornell outline'),
     C('history', 'Restore an earlier version', historyDialog, '', 'history undo'),
     C('library', 'Sources: add files or link a Drive folder', () => switchTab('sources'), '', 'drive upload pdf slides'),
     C('audio', 'Recordings & transcript', () => switchTab('transcript'), '', 'audio'),
@@ -3601,6 +3604,7 @@ const SLASH = [
   { k: 'code', label: 'Code block', icon: 'code', run: (c) => c.toggleCodeBlock() },
   { k: 'divider line rule', label: 'Divider', icon: 'rule', run: (c) => c.setHorizontalRule() },
   { k: 'ask ai question', label: 'Ask the assistant', icon: 'chat', action: () => focusAsk() },
+  { k: 'rewrite standardize tidy clean format', label: 'Rewrite and standardize notes', icon: 'sparkles', action: () => openRewrite() },
   { k: 'explain ai', label: 'Explain the line above', icon: 'sparkles', action: () => explainAbove() },
   { k: 'draw sketch', label: 'Switch to Draw', icon: 'pencil', action: () => setView('draw') },
 ];
@@ -4024,6 +4028,7 @@ function wire() {
         if (prev !== 'edit') setView(prev);
       }, 50);
     } else if (a === 'history') historyDialog();
+    else if (a === 'rewrite') openRewrite();
     else if (a === 'delete') deleteLecture(S.note);
     else if (a === 'duplicate') duplicateLecture(S.note);
     else if (a === 'pin') {
@@ -4461,7 +4466,7 @@ async function mergeIntoNotes() {
       signal: S.mergeAbort.signal,
       onUpdate: ({ text }) => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => out.isConnected && (out.innerHTML = renderMarkdown(text || '…')));
+        raf = requestAnimationFrame(() => out.isConnected && (out.innerHTML = renderMarkdown(withImages(text || '…'))));
       },
     });
     cancelAnimationFrame(raf);
@@ -4470,7 +4475,7 @@ async function mergeIntoNotes() {
     if (r.stopReason === 'max_tokens') throw new Error('The notes are too long to merge in one go. Use "Just add the AI notes below" instead.');
     const lost = missingLines(mine, merged);
     if (lost.length) merged += `\n\n## Also in my notes\n${lost.map((l) => (/^[-*+]|^\d+[.)]|^#/.test(l) ? l : `- ${l}`)).join('\n')}`;
-    out.innerHTML = renderMarkdown(merged);
+    out.innerHTML = renderMarkdown(withImages(merged));
     const use = $('#mergeUse');
     use.disabled = false;
     use.onclick = async () => {
@@ -4493,3 +4498,119 @@ async function mergeIntoNotes() {
 }
 
 $$('#subAssistant button').forEach((b) => (b.onclick = () => switchTab(b.dataset.sub)));
+
+
+// ---------- Rewrite and standardize ----------
+
+/** The AI reads this lecture's notes and rewrites them in a consistent format. Preview first; replace only if you like it. */
+function openRewrite() {
+  const n = S.note;
+  if (!n) return;
+  if (!getSettings().anthropicKey) return toast('Add your Anthropic API key in Settings first.', { error: true });
+  const notes = els.editor.value;
+  if (!notes.trim()) return toast('Nothing to rewrite yet: this lecture has no notes.');
+  const s = getSettings();
+  let style = REWRITE_STYLES[s.rewriteStyle] ? s.rewriteStyle : 'standard';
+  openModal(
+    `<h2>Rewrite and standardize <button class="icon-btn" data-close>${icon('x')}</button></h2>
+     <p class="hint">The AI reads this lecture's notes and rewrites them in one consistent format. You see the result first; your current notes stay in ⋯ → Restore earlier version.</p>
+     <div class="rw-styles" id="rwStyles">${Object.entries(REWRITE_STYLES)
+       .map(([k, v]) => `<button type="button" data-style="${k}"><b>${esc(v.label)}</b><span>${esc(v.hint)}</span></button>`)
+       .join('')}</div>
+     <div class="row"><input id="rwExtra" placeholder="Anything else? e.g. British spelling, add a glossary at the end" style="flex:1" /></div>
+     <label class="check"><input type="checkbox" id="rwFill" ${s.rewriteFill ? 'checked' : ''} /> Fill small gaps from the course material (marked <i>(added)</i>)</label>
+     <div class="row"><button class="primary" id="rwGo">${icon('sparkles', 14)} Rewrite</button><span class="hint" id="rwMsg"></span><span class="grow"></span>
+       <div class="seg small" id="rwView" hidden><button data-v="new" class="active">Rewritten</button><button data-v="old">Original</button></div></div>
+     <div class="md merge-out" id="rwOut" hidden></div>
+     <div class="modal-foot"><button data-close>Cancel</button><button id="rwNew" disabled>Save as a new lecture</button><button class="primary" id="rwUse" disabled>Replace my notes</button></div>`,
+    { wide: true },
+  );
+  const pick = (k) => {
+    style = k;
+    $$('#rwStyles button').forEach((b) => b.classList.toggle('active', b.dataset.style === k));
+  };
+  $$('#rwStyles button').forEach((b) => (b.onclick = () => pick(b.dataset.style)));
+  pick(style);
+  let result = '';
+  const out = $('#rwOut');
+  const show = (v) => {
+    $$('#rwView button').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
+    out.innerHTML = renderMarkdown(withImages(v === 'old' ? notes : result || '…'));
+  };
+  $$('#rwView button').forEach((b) => (b.onclick = () => show(b.dataset.v)));
+  $('#rwGo').onclick = async () => {
+    const fillGaps = $('#rwFill').checked;
+    setSettings({ rewriteStyle: style, rewriteFill: fillGaps });
+    S.rewriteAbort?.abort();
+    S.rewriteAbort = new AbortController();
+    result = '';
+    $('#rwGo').disabled = true;
+    $('#rwUse').disabled = $('#rwNew').disabled = true;
+    $('#rwMsg').textContent = 'Rewriting…';
+    out.hidden = false;
+    $('#rwView').hidden = true;
+    out.innerHTML = '<p class="muted">Reading your notes…</p>';
+    let raf;
+    try {
+      const r = await rewriteNotes({
+        course: S.course,
+        sources: S.sources,
+        note: n,
+        notes,
+        style,
+        extra: $('#rwExtra').value,
+        fillGaps,
+        aiMode: aiMode(),
+        signal: S.rewriteAbort.signal,
+        onUpdate: ({ text }) => {
+          cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(() => out.isConnected && (out.innerHTML = renderMarkdown(withImages(text || '…'))));
+        },
+      });
+      cancelAnimationFrame(raf);
+      if (!out.isConnected) return;
+      if (r.stopReason === 'max_tokens') throw new Error('These notes are too long to rewrite in one go.');
+      result = plainWithCites(r.text, r.cites).trim();
+      if (!result) throw new Error('The AI returned nothing. Try again.');
+      show('new');
+      $('#rwView').hidden = false;
+      $('#rwMsg').textContent = 'Done. Compare with Original, try another style, or use it.';
+      $('#rwUse').disabled = $('#rwNew').disabled = false;
+    } catch (e) {
+      cancelAnimationFrame(raf);
+      if (out.isConnected && !e.aborted) {
+        $('#rwMsg').textContent = '';
+        out.innerHTML = `<p class="danger">${esc(e.message)}</p>`;
+      }
+    } finally {
+      if ($('#rwGo')) {
+        $('#rwGo').disabled = false;
+        $('#rwGo').innerHTML = `${icon('sparkles', 14)} Rewrite again`;
+      }
+    }
+  };
+  $('#rwUse').onclick = async () => {
+    if (!result) return;
+    closeModal();
+    if (S.note !== n) return;
+    n.history.push({ at: Date.now(), content: notes, html: els.editor.html });
+    lastSnapshotAt = Date.now();
+    if (getSettings().viewMode !== 'edit') setView('edit');
+    els.editor.value = result;
+    onEdit();
+    await saveNow();
+    toast('Notes rewritten. ⋯ → Restore earlier version brings back the old ones.', { ms: 6000 });
+  };
+  $('#rwNew').onclick = async () => {
+    if (!result) return;
+    closeModal();
+    const copy = await duplicateLecture(n, { content: result, title: `${n.title} (${REWRITE_STYLES[style].label.toLowerCase()})` });
+    if (!copy) toast('Could not create the new lecture.', { error: true });
+  };
+  $('#rwGo').focus();
+}
+
+/** Markdown with img:<id> pictures swapped for the real images, for previews. */
+function withImages(md) {
+  return (md || '').replace(/\]\(img:([a-z0-9]+)/g, (m, id) => (imageRegistry.has(id) ? `](${imageRegistry.get(id)}` : m));
+}

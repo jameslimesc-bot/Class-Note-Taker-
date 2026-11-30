@@ -729,3 +729,25 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .live-box .inline-check input[type=number] { width: 44px; padding: 2px 6px; }
 .live-box[open] { padding-bottom: 10px; }
 .live-box .hint { margin: 0 0 4px; }
+
+/* ---------- Resizable pictures, charts and diagrams ---------- */
+.rich .img-node { position: relative; width: fit-content; max-width: 100%; margin: 0.8em auto; line-height: 0; }
+.rich .img-node[style*='width'] img { width: 100%; }
+.rich .img-node img { display: block; max-width: 100%; height: auto; margin: 0; border-radius: 8px; }
+.rich .img-node.ProseMirror-selectednode img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rich .diagram-node { margin-left: auto; margin-right: auto; }
+.resize-handle { position: absolute; right: -6px; top: 50%; width: 12px; height: 40px; margin-top: -20px; border-radius: 6px; background: var(--accent); border: 2px solid var(--bg); cursor: ew-resize; opacity: 0; transition: opacity 0.15s; touch-action: none; z-index: 2; }
+.img-node:hover .resize-handle, .diagram-node:hover .resize-handle, .ProseMirror-selectednode .resize-handle, .resizing .resize-handle { opacity: 1; }
+@media (hover: none) { .ProseMirror-selectednode .resize-handle { opacity: 1; } }
+.resize-handle[data-pct]::after { content: attr(data-pct); position: absolute; right: 16px; top: 50%; transform: translateY(-50%); background: var(--text); color: var(--bg); font-size: 11px; line-height: 1; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
+.resizing { user-select: none; }
+@media print { .resize-handle { display: none; } }
+
+/* ---------- Rewrite dialog ---------- */
+.rw-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.rw-styles button { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1.5px solid transparent; text-align: left; }
+.rw-styles button span { font-size: 12px; color: var(--muted); font-weight: 400; }
+.rw-styles button.active { border-color: var(--accent); background: var(--accent-soft); }
+.rich .diagram-node { overflow: visible; }
+.rich .diagram-node .diagram-art { overflow-x: auto; }
+.merge-out img { max-height: 220px; width: auto; max-width: 100%; display: block; margin: 8px auto; border-radius: 8px; }

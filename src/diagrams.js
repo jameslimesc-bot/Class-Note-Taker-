@@ -82,7 +82,7 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 export const markedDiagrams = {
   renderer: {
     code(token) {
-      if ((token.lang || '').trim().toLowerCase() !== 'mermaid') return false;
+      if (!/^mermaid\b/i.test((token.lang || '').trim())) return false;
       return `<div class="diagram-view" data-code="${escapeHtml(encodeURIComponent(token.text))}"><div class="diagram-msg">Drawing…</div></div>`;
     },
   },
@@ -137,6 +137,71 @@ export function watchDiagramPlaceholders({ onInsert } = {}) {
   }).observe(document.body, { childList: true, subtree: true });
 }
 
+// ---------- Resizing (pictures, charts, diagrams) ----------
+
+/** Width stored on a node: a percentage of the page ("60%"), or null for the natural size. */
+const widthAttr = {
+  default: null,
+  parseHTML: (el) => el.getAttribute('data-width') || (el.style.width?.endsWith('%') ? el.style.width : null),
+  renderHTML: (a) => (a.width ? { 'data-width': a.width, style: `width:${a.width}` } : {}),
+};
+
+/** Width written into Markdown as {width=60%}, so it survives the AI rewriting the notes. */
+const widthFrom = (s) => /(?:^|\s)width=(\d{1,3}%)/.exec(s || '')?.[1] || null;
+
+/**
+ * Give a node view a drag handle on its right edge. The element stays centred, so dragging the
+ * right edge by d pixels changes its width by 2d. The result is saved as a % of the page width.
+ */
+function addResizeHandle(dom, { editor, getPos, min = 60 }) {
+  const handle = document.createElement('span');
+  handle.className = 'resize-handle';
+  handle.contentEditable = 'false';
+  handle.title = 'Drag to resize (double-click to reset)';
+  dom.appendChild(handle);
+  const commit = (width) => {
+    const pos = typeof getPos === 'function' ? getPos() : null;
+    if (typeof pos === 'number') editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'width', width));
+  };
+  handle.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dom.style.width = '';
+    commit(null);
+  });
+  handle.addEventListener('pointerdown', (e) => {
+    if (!editor.isEditable) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const page = dom.closest('.rich') || dom.parentElement;
+    const cs = getComputedStyle(page);
+    const pageW = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const startW = dom.getBoundingClientRect().width;
+    const x0 = e.clientX;
+    let pct = Math.round((startW / pageW) * 100);
+    dom.classList.add('resizing');
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const w = Math.max(min, Math.min(pageW, startW + (ev.clientX - x0) * 2));
+      pct = Math.max(10, Math.min(100, Math.round((w / pageW) * 100)));
+      dom.style.width = `${pct}%`;
+      handle.dataset.pct = `${pct}%`;
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      dom.classList.remove('resizing');
+      delete handle.dataset.pct;
+      commit(pct >= 100 ? '100%' : `${pct}%`);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+  return handle;
+}
+
 // ---------- Editor: diagram block ----------
 
 /**
@@ -151,20 +216,21 @@ export const DiagramNode = Node.create({
   selectable: true,
   addOptions: () => ({ onEdit: null }),
   addAttributes() {
-    return { code: { default: '' } };
+    return { code: { default: '' }, width: widthAttr };
   },
   parseHTML() {
-    return [{ tag: 'div[data-type="diagram"]', getAttrs: (el) => ({ code: el.getAttribute('data-code') || el.textContent || '' }) }];
+    return [{ tag: 'div[data-type="diagram"]', getAttrs: (el) => ({ code: el.getAttribute('data-code') || el.textContent || '', width: el.getAttribute('data-width') || null }) }];
   },
   renderHTML({ node, HTMLAttributes }) {
     return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'diagram', 'data-code': node.attrs.code, class: 'diagram-node' })];
   },
-  renderMarkdown: (node) => '```mermaid\n' + (node.attrs?.code || '').trim() + '\n```',
+  renderMarkdown: (node) => '```mermaid' + (node.attrs?.width ? ` width=${node.attrs.width}` : '') + '\n' + (node.attrs?.code || '').trim() + '\n```',
   addNodeView() {
     return ({ node, getPos, editor }) => {
       const dom = document.createElement('div');
       dom.className = 'diagram-node';
       dom.dataset.code = node.attrs.code;
+      if (node.attrs.width) dom.style.width = node.attrs.width;
       dom.contentEditable = 'false';
       const art = document.createElement('div');
       art.className = 'diagram-art';
@@ -173,6 +239,7 @@ export const DiagramNode = Node.create({
       edit.className = 'diagram-edit';
       edit.textContent = 'Edit';
       dom.append(art, edit);
+      const handle = addResizeHandle(dom, { editor, getPos, min: 160 });
       let code = node.attrs.code;
       drawInto(art, code);
       const open = (e) => {
@@ -186,6 +253,7 @@ export const DiagramNode = Node.create({
         dom,
         update(n) {
           if (n.type.name !== 'diagram') return false;
+          dom.style.width = n.attrs.width || '';
           if (n.attrs.code !== code) {
             code = n.attrs.code;
             dom.dataset.code = code;
@@ -193,7 +261,7 @@ export const DiagramNode = Node.create({
           }
           return true;
         },
-        stopEvent: (e) => e.target === edit,
+        stopEvent: (e) => e.target === edit || e.target === handle,
         ignoreMutation: () => true,
       };
     };
@@ -235,7 +303,7 @@ export function registerImage(dataUrl) {
 /** Pictures referenced by this Markdown, for saving with the note. */
 export function imagesUsed(md) {
   const out = {};
-  for (const m of (md || '').matchAll(/\]\(img:([a-z0-9]+)\)/g)) if (imageRegistry.has(m[1])) out[m[1]] = imageRegistry.get(m[1]);
+  for (const m of (md || '').matchAll(/\]\(img:([a-z0-9]+)[\s)]/g)) if (imageRegistry.has(m[1])) out[m[1]] = imageRegistry.get(m[1]);
   return out;
 }
 
@@ -243,23 +311,46 @@ export const NoteImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      width: {
-        default: null,
-        parseHTML: (el) => el.getAttribute('width') || el.style.width || null,
-        renderHTML: (a) => (a.width ? { style: `width:${/^\d+$/.test(a.width) ? a.width + 'px' : a.width}` } : {}),
-      },
+      width: widthAttr,
     };
   },
   parseMarkdown: (token, helpers) => {
     const href = token.href || '';
     const src = href.startsWith('img:') ? imageRegistry.get(href.slice(4)) || '' : href;
-    return helpers.createNode('image', { src, alt: token.text || null, title: token.title || null });
+    const width = widthFrom(token.title);
+    return helpers.createNode('image', { src, alt: token.text || null, title: width ? null : token.title || null, width });
   },
   renderMarkdown: (node) => {
     let src = node.attrs?.src || '';
     if (src.startsWith('data:')) src = `img:${registerImage(src)}`;
     const alt = (node.attrs?.alt || 'image').replace(/[[\]]/g, '');
-    return `![${alt}](${src})`;
+    return node.attrs?.width ? `![${alt}](${src} "width=${node.attrs.width}")` : `![${alt}](${src})`;
+  },
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const dom = document.createElement('div');
+      dom.className = 'img-node';
+      const img = document.createElement('img');
+      img.draggable = false;
+      const apply = (n) => {
+        if (img.getAttribute('src') !== n.attrs.src) img.src = n.attrs.src || '';
+        img.alt = n.attrs.alt || '';
+        dom.style.width = n.attrs.width || '';
+      };
+      apply(node);
+      dom.appendChild(img);
+      const handle = addResizeHandle(dom, { editor, getPos, min: 48 });
+      return {
+        dom,
+        update(n) {
+          if (n.type.name !== 'image') return false;
+          apply(n);
+          return true;
+        },
+        stopEvent: (e) => e.target === handle,
+        ignoreMutation: () => true,
+      };
+    };
   },
 }).configure({ allowBase64: true, inline: false });
 

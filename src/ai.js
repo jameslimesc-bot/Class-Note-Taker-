@@ -592,6 +592,63 @@ If nothing substantive was said (silence, small talk, logistics already noted), 
   return streamAnswer(params, ctx.map, { onUpdate, signal });
 }
 
+/** Ways to rewrite a lecture's notes into a consistent format. */
+export const REWRITE_STYLES = {
+  standard: {
+    label: 'Standard',
+    hint: 'The house format: topics, bullets, key terms',
+    text: `Use this exact standard format, so every lecture looks the same:
+- First line: a one-sentence overview of the lecture in italics.
+- "## Topic" for each topic, in the order covered. Add the [mm:ss] timestamp after the heading if the notes have one for it.
+- Under each topic: short bullets, nested bullets for details, steps and examples ("e.g. …").
+- **Bold** key terms. Every definition as its own bullet "term :: definition".
+- Formulas in LaTeX. Worked examples as numbered steps.
+- End with "## Key takeaways" (3–6 bullets) and, if there are any, "## To do" with the 📌 items as "- [ ]" checklist items.`,
+  },
+  outline: {
+    label: 'Outline',
+    hint: 'A numbered hierarchy',
+    text: 'Rewrite as a strict hierarchical outline: "## " for main topics, then numbered points (1., 2., …) with nested numbered sub-points for details. Bold key terms; keep definitions as "term :: definition" bullets.',
+  },
+  cornell: {
+    label: 'Cornell',
+    hint: 'Cues, notes and a summary',
+    text: 'Rewrite in the Cornell format: for each topic a "## Topic" heading followed by a two-column Markdown table with the header "| Cues / questions | Notes |" (one row per idea: a short cue or question on the left, the note on the right). Then a "## Summary" section of 3–5 sentences at the end. Keep "term :: definition" lines as bullets below the relevant table.',
+  },
+  concise: {
+    label: 'Concise',
+    hint: 'Only what you need for the exam',
+    text: 'Rewrite as concise revision notes: only the essential points, definitions, formulas and anything marked important. Short bullets under "## Topic" headings. Aim for about a third of the length.',
+  },
+  tidy: {
+    label: 'Tidy only',
+    hint: 'Keep my wording, fix the mess',
+    text: 'Keep my wording and order as much as possible. Only fix typos and fragments, make the formatting consistent (headings, bullets, bold terms), merge duplicates, and group lines that clearly belong together. Do not add new content.',
+  },
+};
+
+/** Rewrite a lecture's notes in one of the REWRITE_STYLES (streamed Markdown). */
+export async function rewriteNotes({ course, sources = [], note, notes, style = 'standard', extra = '', fillGaps = false, aiMode = 'open', onUpdate, signal }) {
+  const ctx = fillGaps ? sourceContext(sources, `${note?.title || ''} ${notes.slice(0, 2000)}`, note?.focusIds || [], { k: 10 }) : { blocks: [] };
+  const content = [
+    ...ctx.blocks,
+    block(`<my_notes title="${(note?.title || 'Lecture').replace(/"/g, "'")}">\n${notes}\n</my_notes>`),
+    block(`${modeText(aiMode)}
+
+Rewrite <my_notes> into clean, consistent study notes.
+
+${(REWRITE_STYLES[style] || REWRITE_STYLES.standard).text}
+
+Always:
+- Keep every fact, example and point from my notes (unless the style says to shorten). Never invent lecture content.
+- Keep exactly as written: ⭐ ❓ 📌 markers, [mm:ss] timestamps, LaTeX, \`\`\`mermaid diagram blocks (including any "width=" after mermaid), and picture lines like ![…](img:…) (put each near the text it belongs to).
+- ${fillGaps ? 'Where my notes are unclear or have an obvious gap, you may fill it from the course material; mark each addition with *(added)*.' : 'Do not add information that is not in my notes.'}
+${extra.trim() ? `- Also: ${extra.trim()}\n` : ''}Output only the rewritten notes in Markdown, without a title line, preamble or commentary.`),
+  ];
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 32000 });
+  return streamAnswer(params, ctx.map || {}, { onUpdate, signal });
+}
+
 /** Merge the student's own notes and the AI's live notes into one set of notes (Markdown). */
 export async function mergeNotes({ course, mine, ai, aiMode = 'open', onUpdate, signal }) {
   const content = [

@@ -33,7 +33,8 @@ const AiBlock = Node.create({
 // ```mermaid blocks open as drawn diagrams; other code blocks stay code.
 const NoteCodeBlock = CodeBlock.extend({
   parseMarkdown: (token, helpers) => {
-    if ((token.lang || '').trim().toLowerCase() === 'mermaid') return helpers.createNode('diagram', { code: token.text || '' });
+    const info = (token.lang || '').trim();
+    if (/^mermaid\b/i.test(info)) return helpers.createNode('diagram', { code: token.text || '', width: /width=(\d{1,3}%)/.exec(info)?.[1] || null });
     if (token.raw?.startsWith('```') === false && token.raw?.startsWith('~~~') === false && token.codeBlockStyle !== 'indented') return [];
     return helpers.createNode('codeBlock', { language: token.lang || null }, token.text ? [helpers.createTextNode(token.text)] : []);
   },
