@@ -6,11 +6,23 @@
 //     instead of being dropped.
 //  2. Sessions are rolled over on purpose at a natural pause (right after a finished sentence)
 //     before Chrome cuts them off mid-sentence, and restarts happen immediately.
+// If the browser's speech service keeps failing (it only exists in Chrome and Edge, and needs the
+// internet), this reports 'unavailable' so the app can switch to on-device transcription.
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export const speechSupported = !!Recognition;
 
+/** Chrome and Edge ship a working speech service; Brave, Opera, Vivaldi and others expose the API but it fails. */
+export const browserSpeechLikelyWorks = (() => {
+  if (!Recognition) return false;
+  const ua = navigator.userAgent;
+  if (navigator.brave || /OPR\/|Vivaldi|YaBrowser|SamsungBrowser/.test(ua)) return false;
+  if (/Edg\//.test(ua)) return true;
+  return /Chrome\//.test(ua) && navigator.vendor === 'Google Inc.' && !/Mobile|Android/.test(ua);
+})();
+
 const ROLLOVER_MS = 45000; // roll over at the first pause after this long
+const FATAL = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar']);
 
 export class LiveTranscriber {
   constructor({ lang = 'en-US', onFinal, onInterim, onState }) {
@@ -21,6 +33,8 @@ export class LiveTranscriber {
     this.wanted = false;
     this.rec = null;
     this.interim = '';
+    this.failures = 0; // sessions in a row that ended without hearing anything
+    this.heardAnything = false;
   }
 
   start() {
@@ -48,6 +62,14 @@ export class LiveTranscriber {
     if (text) this.onFinal?.(text, { draft: true, startedAt });
   }
 
+  _giveUp(reason) {
+    this.wanted = false;
+    try {
+      this.rec?.abort();
+    } catch {}
+    this.onState?.('unavailable', reason);
+  }
+
   _spawn(attempt = 0) {
     const rec = new Recognition();
     rec.lang = this.lang;
@@ -55,9 +77,14 @@ export class LiveTranscriber {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     const startedAt = Date.now();
+    let gotResult = false;
+    let lastError = '';
     rec.onstart = () => this.onState?.('on');
     rec.onresult = (e) => {
       if (rec !== this.rec) return;
+      gotResult = true;
+      this.heardAnything = true;
+      this.failures = 0;
       let interim = '';
       let gotFinal = false;
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -80,26 +107,30 @@ export class LiveTranscriber {
       }
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        this.wanted = false;
-        this.onState?.('denied');
-      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
-        this.onState?.('error', e.error);
-      }
+      if (rec !== this.rec) return;
+      lastError = e.error;
+      if (FATAL.has(e.error)) return this._giveUp(e.error);
+      if (e.error !== 'no-speech' && e.error !== 'aborted') this.onState?.('error', e.error);
     };
     rec.onend = () => {
       if (rec !== this.rec) return;
       this._commitInterim();
-      if (this.wanted) this._spawn();
-      else this.onState?.('off');
+      if (!this.wanted) return this.onState?.('off');
+      // Sessions that die quickly without hearing anything mean the speech service isn't working.
+      if (!gotResult && Date.now() - startedAt < 3000 && lastError !== 'no-speech') this.failures++;
+      else if (gotResult) this.failures = 0;
+      if (this.failures >= 4) return this._giveUp(lastError || 'no-response');
+      const delay = this.failures ? Math.min(250 * 2 ** this.failures, 3000) : 0;
+      if (delay) setTimeout(() => this.wanted && this._spawn(), delay);
+      else this._spawn();
     };
     this.rec = rec;
     try {
       rec.start();
     } catch (err) {
       // The previous session may not have fully released the mic yet: retry quickly.
-      if (attempt < 5 && this.wanted) setTimeout(() => this.wanted && this._spawn(attempt + 1), 120);
-      else this.onState?.('error', err?.message);
+      if (attempt < 5 && this.wanted) setTimeout(() => this.wanted && this._spawn(attempt + 1), 150);
+      else this._giveUp(err?.message || 'could-not-start');
     }
   }
 }

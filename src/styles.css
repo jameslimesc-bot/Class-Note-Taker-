@@ -356,6 +356,12 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid va
 .ts-link { border: none; background: var(--accent-soft); color: var(--accent); font: 600 0.82em ui-monospace, monospace; padding: 0 5px; border-radius: 5px; vertical-align: 1px; }
 .ts-link:hover { background: var(--accent); color: var(--accent-text); }
 
+.stt-status { font-size: 12.5px; padding: 6px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.stt-status.ok { border-color: color-mix(in srgb, var(--ok) 50%, var(--border)); }
+.stt-status.warn { border-color: var(--star); }
+.stt-status.error { border-color: var(--danger); color: var(--danger); }
+.stt-status.busy { color: var(--accent); }
+
 /* ---------- Live summary ---------- */
 .tabs button.dot::after { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live); margin-left: 4px; vertical-align: 2px; }
 .inline-check { display: inline-flex; gap: 5px; align-items: center; font-size: 12.5px; color: var(--muted); }

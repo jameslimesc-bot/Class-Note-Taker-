@@ -4,7 +4,8 @@ import { getSettings, setSettings, MODELS } from './settings.js';
 import { createEditor } from './editor.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
 import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES } from './ai.js';
-import { LiveTranscriber, speechSupported } from './speech.js';
+import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
+import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
 import { AudioRecorder, recordingSupported } from './recorder.js';
 import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
 import { sourceChars } from './retrieval.js';
@@ -458,24 +459,40 @@ setInterval(() => S.note?.classResumedAt && renderTimer(), 1000);
 // ---------- Live transcript ----------
 
 function micOn() {
-  return !!(S.transcriber || S.recorder);
+  return !!(S.micActive || S.transcriber || S.recorder);
+}
+
+/** Which live-transcription engine to use. 'auto' picks the browser's own speech service only where it really works. */
+function sttEngine() {
+  const pref = getSettings().sttEngine || 'auto';
+  if (pref === 'browser' && speechSupported) return 'browser';
+  if (pref === 'ondevice') return 'ondevice';
+  return browserSpeechLikelyWorks ? 'browser' : 'ondevice';
+}
+
+function setSttStatus(text, kind = '') {
+  const el = $('#sttStatus');
+  el.textContent = text;
+  el.className = `stt-status ${kind}`;
+  el.hidden = !text;
 }
 
 function toggleMic() {
   if (micOn()) return stopMic();
-  const record = getSettings().recordAudio && recordingSupported;
-  if (!speechSupported && !record) return toast('Live transcription needs Chrome or Edge, and recording is turned off or not supported in this browser.', { error: true, ms: 5000 });
   if (!S.note.classResumedAt) toggleClass(true);
   const note = S.note;
-  if (record) startRecorder(note);
-  else if (!speechSupported) return;
-  if (!speechSupported) {
-    toast('Recording audio. (Live transcript needs Chrome or Edge.)');
-    renderMicState(true);
-    return;
-  }
-  S.transcriber = new LiveTranscriber({
-    lang: getSettings().speechLang,
+  S.micActive = true;
+  S.micNote = note;
+  renderMicState(true);
+  startTranscriber(note, sttEngine());
+  // Start the recorder a moment later so the two don't grab the microphone at the same instant
+  // (on some computers that made the browser's live transcription fail).
+  if (getSettings().recordAudio && recordingSupported) setTimeout(() => S.micActive && S.micNote === note && !S.recorder && startRecorder(note), 700);
+}
+
+function startTranscriber(note, engine) {
+  const s = getSettings();
+  const handlers = {
     onFinal: (text, meta = {}) => {
       const start = meta.startedAt || Date.now() - 3000;
       note.transcript.push({ at: Date.now(), start, clock: fmtClock(Math.max(0, elapsed() - (Date.now() - start))), text });
@@ -487,43 +504,82 @@ function toggleMic() {
       $('#interim').textContent = t;
       if (t) $('#liveCaption').textContent = t;
     },
-    onState: (state, detail) => {
-      const on = state === 'on';
-      if (state === 'denied') {
-        toast('Microphone access was blocked. Allow it in the address bar to transcribe.', { error: true });
-        stopMic();
-      } else if (state === 'error') {
-        console.warn('Speech error', detail);
-        if (detail === 'network') toast('Speech recognition lost its connection; retrying… (the audio recording keeps going)');
-      }
-      if (on) renderMicState(true);
-    },
-  });
+  };
+  let t;
+  handlers.onState = (state, detail) => onSttState(t, note, engine, state, detail);
+  if (engine === 'browser') t = new LiveTranscriber({ lang: s.speechLang, ...handlers });
+  else {
+    t = new OnDeviceTranscriber({
+      lang: s.speechLang,
+      model: s.sttModel,
+      ...handlers,
+      onProgress: (f, total) => t === S.transcriber && setSttStatus(`⬇️ Downloading the speech model: ${Math.round(f * 100)}% of ${Math.round(total / 1e6)} MB (first time only; recording already running)`, 'busy'),
+    });
+  }
+  S.transcriber = t;
+  S.sttEngineUsed = engine;
+  S.sttStartedAt = Date.now();
+  S.soundTicks = 0;
+  setSttStatus(engine === 'browser' ? 'Live transcript: starting…' : 'Live transcript: starting the on-device speech model…', 'busy');
   try {
-    S.transcriber.start();
-    renderMicState(true);
+    const r = t.start();
+    if (r?.catch) r.catch((e) => onSttState(t, note, engine, 'unavailable', e.message));
   } catch (e) {
-    S.transcriber = null;
-    toast(e.message, { error: true });
+    onSttState(t, note, engine, 'unavailable', e.message);
   }
 }
+
+function onSttState(t, note, engine, state, detail) {
+  if (t && S.transcriber !== t) return; // an engine we already replaced
+  if (state === 'on') {
+    setSttStatus(engine === 'browser' ? '✅ Live transcript on (browser speech service)' : `✅ Live transcript on (on-device${detail === 'webgpu' ? ', using your GPU' : ''}; a few seconds behind)`, 'ok');
+  } else if (state === 'error') {
+    console.warn('Transcription error', detail);
+    setSttStatus(engine === 'browser' && detail === 'network' ? '⚠️ Speech service connection problem, retrying… (recording continues)' : `⚠️ Transcription problem: ${detail}. Retrying…`, 'warn');
+  } else if (state === 'unavailable') {
+    const why = { 'not-allowed': 'the browser blocked its speech service', 'service-not-allowed': 'the browser blocked its speech service', 'audio-capture': 'it could not get the microphone', 'no-response': 'its speech service is not responding', 'no-transcript': 'it heard sound but returned no text', network: 'its speech service is unreachable' }[detail] ||
+      (/fetch|network|load|404|connect/i.test(detail || '') ? "the speech model couldn't be downloaded (it needs the internet the first time, and huggingface.co must not be blocked, e.g. by school Wi-Fi)" : detail);
+    const recNote = getSettings().recordAudio && recordingSupported ? ' The audio recording continues.' : '';
+    if (engine === 'browser' && getSettings().sttEngine !== 'browser' && S.micActive) {
+      toast(`The browser's live transcription isn't working here (${why}). Switching to on-device transcription; the recording continues.`, { ms: 7000 });
+      startTranscriber(note, 'ondevice');
+    } else {
+      S.transcriber = null;
+      setSttStatus(`❌ Live transcript unavailable: ${why}.${recNote} You can change the engine in ⚙️ Settings → Live transcription engine.`, 'error');
+      toast(`Live transcription unavailable: ${why}.${recNote}`, { error: true, ms: 8000 });
+      if (!S.recorder && !S.micActive) renderMicState(false);
+    }
+  } else if (state === 'loading') {
+    setSttStatus('Live transcript: loading the on-device speech model…', 'busy');
+  }
+}
+
+/** If the browser engine stays silent while the microphone clearly hears someone talking, switch engines. */
+function sttWatchdog() {
+  const t = S.transcriber;
+  if (!t || S.sttEngineUsed !== 'browser' || t.heardAnything) return;
+  if (Date.now() - S.sttStartedAt > 20000 && S.soundTicks > 40) onSttState(t, S.micNote, 'browser', 'unavailable', 'no-transcript');
+}
+
 function stopMic() {
   if (!micOn()) return;
-  const note = S.note;
+  const note = S.micNote || S.note;
   const hadTranscript = !!S.transcriber;
+  S.micActive = false;
   S.transcriber?.stop();
   S.transcriber = null;
   // Write up whatever the lecturer said since the last AI-notes update.
-  if (hadTranscript && note && getSettings().aiNotesAuto) setTimeout(() => runAiNotes({ note, minWords: 5 }), 300);
+  if (hadTranscript && note && getSettings().aiNotesAuto) setTimeout(() => runAiNotes({ note, minWords: 5 }), 1500);
   stopRecorder();
   renderMicState(false);
+  setSttStatus('');
   $('#interim').textContent = '';
   $('#liveCaption').textContent = '';
 }
 function renderMicState(on) {
   $('#micBtn').classList.toggle('on', on);
   $('#micBtn2').classList.toggle('on', on);
-  $('#micBtn2').textContent = on ? '⏹ Stop' : speechSupported ? '🎙️ Record + transcribe' : '🎙️ Record';
+  $('#micBtn2').textContent = on ? '⏹ Stop' : '🎙️ Record + transcribe';
 }
 
 function appendTranscriptLine(t) {
@@ -544,9 +600,7 @@ function appendTranscriptLine(t) {
 }
 function renderTranscript() {
   $('#transcript').innerHTML = '';
-  $('#speechHint').textContent = speechSupported
-    ? 'Press 🎙️ to record the lecture and transcribe it live (your browser\'s speech recognition). Click a line to add it to your notes, or its time to replay the audio from there. [mm:ss] timestamps in Read view also jump to the recording.'
-    : 'Live transcription needs Chrome or Edge. In this browser 🎙️ records audio only; you can replay it from your timestamps.';
+  $('#speechHint').textContent = `Press 🎙️ to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a line to add it to your notes, or its time to replay the audio from there.`;
   (S.note?.transcript || []).forEach(appendTranscriptLine);
   if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
 }
@@ -1295,6 +1349,14 @@ function settingsDialog() {
         <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> ✨ AI live notes: write formatted notes from the transcript as the lecture happens</label>
         <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
           <input type="number" name="aiNotesEvery" min="20" max="600" step="5" value="${s.aiNotesEvery}" /></label>
+        <label>Live transcription engine <small>Auto uses Chrome/Edge's built-in speech service where it works and the on-device engine everywhere else (Safari, Firefox, Brave, Arc, iPad…), switching automatically if the built-in one fails.</small>
+          <select name="sttEngine">
+            <option value="auto" ${(s.sttEngine || 'auto') === 'auto' ? 'selected' : ''}>Auto (recommended)</option>
+            <option value="ondevice" ${s.sttEngine === 'ondevice' ? 'selected' : ''}>On-device (Whisper, any browser, private, a few seconds behind)</option>
+            <option value="browser" ${s.sttEngine === 'browser' ? 'selected' : ''} ${speechSupported ? '' : 'disabled'}>Browser speech service (Chrome / Edge only, fastest)</option>
+          </select></label>
+        <label>On-device model <small>Downloaded once, then works offline. Bigger = more accurate but slower.</small>
+          <select name="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<option value="${k}" ${(s.sttModel || 'base') === k ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
         <label>Live AI summary every <small>minutes while 🎙️ is on (0 = only when I press Summarize now)</small>
           <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" /></label>
         <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
@@ -1344,6 +1406,8 @@ function settingsDialog() {
       recordAudio: f.get('recordAudio') === 'on',
       liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
       aiNotesAuto: f.get('aiNotesAuto') === 'on',
+      sttEngine: f.get('sttEngine'),
+      sttModel: f.get('sttModel'),
       aiNotesEvery: Math.max(20, Number(f.get('aiNotesEvery')) || 45),
       penOnly: f.get('penOnly') === 'on',
       pomodoroWork: Number(f.get('pomodoroWork')) || 25,
@@ -1874,7 +1938,9 @@ function wireInk() {
 async function startRecorder(note) {
   const rec = new AudioRecorder({
     onSave: async (seg) => {
+      if (S.discardedAudio?.has(seg.id)) return;
       await store.put('audio', seg);
+      if (S.discardedAudio?.has(seg.id)) return;
       if (!note.hasAudio) {
         note.hasAudio = true;
         await store.put('notes', note);
@@ -1885,7 +1951,10 @@ async function startRecorder(note) {
         renderRecordings();
       }
     },
-    onLevel: (v) => ($('#recLevel').style.width = `${Math.round(v * 100)}%`),
+    onLevel: (v) => {
+      $('#recLevel').style.width = `${Math.round(v * 100)}%`;
+      if (v > 0.2) S.soundTicks = (S.soundTicks || 0) + 1;
+    },
   });
   S.recorder = rec;
   $('#recState').hidden = false;
@@ -1904,7 +1973,14 @@ function stopRecorder() {
   const r = S.recorder;
   S.recorder = null;
   $('#recState').hidden = true;
-  r?.stop();
+  // Accidental taps make useless 1-second parts: drop anything shorter than 3 seconds.
+  r?.stop().then(async (seg) => {
+    if (!seg || seg.duration >= 3000) return;
+    (S.discardedAudio ||= new Set()).add(seg.id);
+    await store.del('audio', seg.id);
+    S.audio = S.audio.filter((a) => a.id !== seg.id);
+    renderRecordings();
+  });
 }
 
 async function loadAudio(note) {
@@ -1924,10 +2000,10 @@ function renderRecordings() {
     return;
   }
   const total = S.audio.reduce((a, x) => a + (x.duration || 0), 0);
-  $('#recTotal').textContent = `${fmtClock(total)} total`;
+  $('#recTotal').textContent = S.audio.length > 1 ? `${S.audio.length} recordings · ${fmtClock(total)} total` : `${fmtClock(total)}`;
   $('#recList').innerHTML = S.audio
     .map(
-      (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}">▶ Part ${i + 1}</button><span class="muted">from ${fmtClock(a.startElapsed || 0)} · ${fmtClock(a.duration || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
+      (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}" title="Each time you start 🎙️ (or resume the class) a new recording begins. Playback continues into the next one automatically.">▶ ${new Date(a.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</button><span class="muted">${fmtClock(a.duration || 0)} long · class time ${fmtClock(a.startElapsed || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
     )
     .join('');
 }
@@ -2041,6 +2117,11 @@ function wireRecordings() {
       renderRecordings();
     }
   };
+  // Play the lecture straight through: when one recording ends, continue with the next.
+  $('#player').addEventListener('ended', () => {
+    const i = S.audio.findIndex((a) => a.id === S.playerSeg?.id);
+    if (i >= 0 && S.audio[i + 1]) playSeg(S.audio[i + 1], 0);
+  });
   $('#rateSeg').onclick = (e) => {
     const r = e.target.closest('[data-rate]')?.dataset.rate;
     if (!r) return;
@@ -3148,6 +3229,7 @@ async function init() {
   if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setInterval(liveTick, 15000);
   setInterval(aiNotesTick, 3000);
+  setInterval(sttWatchdog, 2000);
   await loadCourses();
   renderCourses();
   if (!S.courses.length) return welcome();

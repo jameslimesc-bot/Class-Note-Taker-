@@ -26,6 +26,8 @@ export const DEFAULTS = {
   recordAudio: true, // record lecture audio alongside the live transcript
   liveSummaryMinutes: 5, // live AI summary cadence while the transcript runs (0 = manual only)
   liveSummaryAuto: true,
+  sttEngine: 'auto', // auto | browser | ondevice
+  sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
   aiNotesEvery: 45, // seconds between AI live-note updates
   aiNotesView: 'read', // read (formatted) | edit

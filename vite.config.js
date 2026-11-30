@@ -4,4 +4,5 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  worker: { format: 'es' }, // the on-device speech worker uses ES modules
 });
