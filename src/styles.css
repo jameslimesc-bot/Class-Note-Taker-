@@ -88,7 +88,7 @@ button.wide { width: 100%; }
 .text-btn { background: transparent; color: var(--muted); padding: 4px 8px; font-weight: 500; }
 .text-btn:hover { background: var(--fill-2); color: var(--text); }
 
-input[type='text'], input[type='search'], input[type='password'], input[type='number'], input[type='url'], input[type='date'], select, textarea {
+input:not([type]), input[type='text'], input[type='search'], input[type='password'], input[type='number'], input[type='url'], input[type='date'], select, textarea {
   background: var(--surface); border: 1px solid var(--sep); border-radius: 8px; padding: 6px 9px;
 }
 select { padding-right: 24px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 12px) 52%, calc(100% - 8px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
@@ -759,3 +759,17 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .sync-btn.busy svg { animation: pulse 1.2s ease-in-out infinite; color: var(--accent); }
 .check span i { font-style: normal; font-weight: 500; }
 .menu button { text-align: left; }
+
+/* ---------- QA pass ---------- */
+/* Dialog sections keep their size; the dialog scrolls instead of squeezing them on top of each other. */
+#modalBody > * { flex-shrink: 0; }
+.modal-foot { flex-wrap: wrap; }
+/* Tablet widths: the formatting bar wraps onto a second row instead of hiding buttons off-screen. */
+@container main (min-width: 440px) and (max-width: 1000px) {
+  .toolbar { flex-wrap: wrap; row-gap: 2px; overflow: visible; }
+  .toolbar > .grow { display: none; }
+}
+/* Phones: it scrolls sideways; a soft fade at the edge shows there is more. */
+@container main (max-width: 439px) {
+  .toolbar::after { content: ''; position: sticky; right: -12px; flex: 0 0 32px; align-self: stretch; margin-left: -20px; background: linear-gradient(90deg, transparent, var(--surface) 80%); pointer-events: none; }
+}

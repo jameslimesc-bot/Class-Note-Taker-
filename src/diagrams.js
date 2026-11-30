@@ -407,5 +407,17 @@ export function chartFromRows(kind, title, rows) {
   if (!data.length) throw new Error('Enter one "label, value" per line.');
   const q = (s) => `"${String(s).replace(/"/g, "'")}"`;
   if (kind === 'pie') return `pie title ${title || 'Chart'}\n${data.map(([l, v]) => `  ${q(l)} : ${parseFloat(v)}`).join('\n')}`;
-  return `xychart-beta\n  title ${q(title || 'Chart')}\n  x-axis [${data.map(([l]) => q(l)).join(', ')}]\n  ${kind === 'line' ? 'line' : 'bar'} [${data.map(([, v]) => parseFloat(v)).join(', ')}]`;
+  // Start the value axis at zero so bars are honest (Mermaid otherwise starts it near the smallest value).
+  const vals = data.map(([, v]) => parseFloat(v));
+  const lo = Math.min(0, ...vals);
+  const hi = Math.max(...vals);
+  const top = hi <= 0 ? 1 : niceCeil(hi * 1.08);
+  return `xychart-beta\n  title ${q(title || 'Chart')}\n  x-axis [${data.map(([l]) => q(l)).join(', ')}]\n  y-axis "Value" ${lo < 0 ? -niceCeil(-lo * 1.08) : 0} --> ${top}\n  ${kind === 'line' ? 'line' : 'bar'} [${vals.join(', ')}]`;
+}
+
+/** Round up to a tidy axis maximum (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × 10^n). */
+function niceCeil(x) {
+  const p = 10 ** Math.floor(Math.log10(x));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= x) return +(m * p).toPrecision(6);
+  return x;
 }

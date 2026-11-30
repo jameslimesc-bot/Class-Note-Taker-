@@ -1982,7 +1982,7 @@ function flashcardsDialog() {
              (c) => `<div class="fc-row" data-id="${c.id}"><span class="muted" style="font-size:11px">${c.due <= Date.now() ? 'due' : 'in ' + Math.max(1, Math.round((c.due - Date.now()) / DAY)) + 'd'}</span><div class="md">${renderMarkdown(c.front)}</div><div class="md">${renderMarkdown(c.back)}</div><button class="icon-btn" data-del="${c.id}">🗑️</button></div>`,
            )
            .join('')}</div>`
-      : '<p class="hint">No cards yet. In the Review tab, make cards from a lecture, or write lines like <code>term :: definition</code> in your notes.</p>';
+      : '<p class="hint">No cards yet. In Assistant → Study tools, make cards from a lecture, or write lines like <code>term :: definition</code> in your notes.</p>';
     $('#fcFilter')?.addEventListener('input', (e) => {
       const q = e.target.value.toLowerCase();
       $$('.fc-row', body).forEach((r) => (r.hidden = q && !r.textContent.toLowerCase().includes(q)));
@@ -2107,7 +2107,7 @@ function shortcutsDialog() {
     ['Ctrl Alt J', 'Show / hide the assistant panel'],
     ['Ctrl Alt T', 'Dark mode on / off'],
     ['Ctrl Shift F', 'Search notes'],
-    ['Alt 1–5', 'Switch panel tab: Ask, Live, Audio, Review, Sources'],
+    ['Alt 1 / 2 / 3', 'Switch panel tab: Assistant, Lecture, Sources'],
     ['Ctrl S', 'Save now (and to Drive if linked)'],
   ];
   openModal(`<h2>Keyboard shortcuts <button class="icon-btn" data-close>${icon('x')}</button></h2>
@@ -4161,7 +4161,7 @@ function wire() {
       saveNow().then(() => (S.note?.driveFileId ? saveToDrive() : toast('Saved')));
     } else if (e.altKey && !mod && /^Digit[1-5]$/.test(e.code)) {
       e.preventDefault();
-      switchTab(['ask', 'transcript', 'sources', 'review', 'sources'][Number(e.code.slice(-1)) - 1]);
+      switchTab(['ask', 'transcript', 'sources', 'review', 'live'][Number(e.code.slice(-1)) - 1]);
     } else if (mod && e.altKey && e.code === 'KeyP') {
       e.preventDefault();
       playCurrentLine();
@@ -4180,11 +4180,16 @@ function wire() {
     }
   });
 
-  window.addEventListener('beforeunload', () => {
+  window.addEventListener('beforeunload', (e) => {
     if (S.note) {
       scheduleSave.flush();
     }
     if (inkDirty) inkSave.flush();
+    // Closing the page ends the recording and live transcript: ask first.
+    if (S.recorder || S.transcriber) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
