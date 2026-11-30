@@ -22,6 +22,10 @@ export const browserSpeechLikelyWorks = (() => {
 })();
 
 const ROLLOVER_MS = 45000; // roll over at the first pause after this long
+// Continuous audio with no pauses (fast talkers, a recording, background music) can keep Chrome
+// on one never-ending draft that it never finalizes, so nothing reaches the transcript. Force a
+// fresh session after this long; the draft is saved as a line and listening resumes at once.
+const MAX_DRAFT_MS = 12000;
 const FATAL = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported', 'bad-grammar']);
 
 export class LiveTranscriber {
@@ -82,7 +86,10 @@ export class LiveTranscriber {
     const startedAt = Date.now();
     let gotResult = false;
     let lastError = '';
-    rec.onstart = () => this.onState?.('on');
+    rec.onstart = () => {
+      this.forcing = false;
+      this.onState?.('on');
+    };
     rec.onresult = (e) => {
       if (rec !== this.rec) return;
       gotResult = true;
@@ -104,6 +111,11 @@ export class LiveTranscriber {
       this.onInterim?.(interim);
       // A sentence just ended and nothing is pending: a good moment to start a fresh session.
       if (gotFinal && !interim.trim() && Date.now() - startedAt > ROLLOVER_MS) {
+        try {
+          rec.stop();
+        } catch {}
+      } else if (interim.trim() && this.utterStart && Date.now() - this.utterStart > MAX_DRAFT_MS && !this.forcing) {
+        this.forcing = true;
         try {
           rec.stop();
         } catch {}

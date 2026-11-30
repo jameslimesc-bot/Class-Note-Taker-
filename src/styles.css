@@ -788,3 +788,18 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
   #tab-transcript > .transcript-scroll { max-height: 55vh; }
   .to-latest { position: sticky; bottom: 10px; align-self: center; transform: none; left: auto; }
 }
+
+/* Lecture tab: the boxes above the transcript fold away and share space via a drag bar. */
+.lecture-top { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex-shrink: 1 !important; min-height: 0; }
+.lecture-top > * { flex-shrink: 0; }
+.rec-box > summary .muted { font-weight: 400; font-size: 12px; }
+.rec-box[open] { display: flex; flex-direction: column; gap: 8px; }
+.rec-box .rec-list { max-height: 150px; overflow-y: auto; }
+.lecture-split { height: 10px; margin: -6px 0 -4px; cursor: row-resize; display: flex; align-items: center; justify-content: center; touch-action: none; }
+.lecture-split span { width: 36px; height: 4px; border-radius: 2px; background: var(--border); transition: background .15s; }
+.lecture-split:hover span, .lecture-split.drag span { background: var(--accent); }
+#tab-transcript > .transcript-scroll { border-top: none; }
+.ai-row #aiRowStatus { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-row > .grow { display: none; }
+#tab-transcript > .transcript-scroll { flex: 1 1 0; }
+#tab-transcript > .lecture-top { flex: 0 1 auto; }

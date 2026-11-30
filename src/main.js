@@ -783,10 +783,12 @@ function setSttStatus(text, kind = '') {
 
 function toggleMic() {
   if (micOn()) return stopMic();
-  if (!S.note.classResumedAt) toggleClass(true);
+  if (!S.note) return toast('Open or create a lecture first.');
   const note = S.note;
   S.micActive = true;
   S.micNote = note;
+  // Start the class timer too (its own "start recording" step is skipped: we're already starting it).
+  if (!note.classResumedAt) toggleClass(true);
   renderMicState(true);
   startMic(note);
 }
@@ -799,7 +801,7 @@ async function startMic(note) {
   } catch {
     /* each part will ask for the microphone itself and report the problem */
   }
-  if (!S.micActive || S.micNote !== note) return stream?.getTracks().forEach((t) => t.stop());
+  if (!S.micActive || S.micNote !== note || S.micStream || S.transcriber) return stream?.getTracks().forEach((t) => t.stop());
   S.micStream = stream;
   startTranscriber(note, sttEngine());
   // Start the recorder a moment later so the two don't start at the same instant
@@ -811,6 +813,7 @@ function startTranscriber(note, engine) {
   const s = getSettings();
   const handlers = {
     onFinal: (text, meta = {}) => {
+      if (t !== S.transcriber && !(t && !S.transcriber)) return; // a replaced engine: ignore
       const start = meta.startedAt || Date.now() - 3000;
       note.transcript.push({ at: Date.now(), start, clock: fmtClock(Math.max(0, elapsed() - (Date.now() - start))), text });
       persistNote();
@@ -906,6 +909,7 @@ function renderMicState(on) {
 function appendTranscriptLine(t) {
   const box = $('#transcript');
   box.querySelector('p.muted')?.remove();
+  $('#speechHint').hidden = true;
   const sc = $('#transcriptScroll');
   const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const line = h(`<div class="line" title="Click to add to notes"><button class="ts" title="Play from here">${esc(t.clock)}</button><span>${esc(t.text)}</span></div>`);
@@ -925,6 +929,7 @@ function renderTranscript() {
   $('#transcript').innerHTML = '';
   $('#speechHint').textContent = `Press Record to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a line to add it to your notes, or its time to replay the audio from there.`;
   (S.note?.transcript || []).forEach(appendTranscriptLine);
+  $('#speechHint').hidden = !!S.note?.transcript?.length;
   if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
 }
 
@@ -2393,6 +2398,7 @@ function wireInk() {
 // ---------- Audio recording & playback ----------
 
 async function startRecorder(note) {
+  if (S.recorder) return; // never two recordings at once
   const rec = new AudioRecorder({
     onSave: async (seg) => {
       if (S.discardedAudio?.has(seg.id)) return;
@@ -2465,7 +2471,7 @@ function renderRecordings() {
     return;
   }
   const total = S.audio.reduce((a, x) => a + (x.duration || 0), 0);
-  $('#recTotal').textContent = S.audio.length > 1 ? `${S.audio.length} recordings · ${fmtClock(total)} total` : `${fmtClock(total)}`;
+  $('#recTotal').textContent = S.audio.length > 1 ? `${S.audio.length} · ${fmtClock(total)} total` : `${fmtClock(total)}`;
   $('#recList').innerHTML = S.audio
     .map(
       (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}" title="Each time you start recording (or resume the class) a new recording begins. Playback continues into the next one automatically.">▶ ${new Date(a.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</button><span class="muted">${fmtClock(a.duration || 0)} long · class time ${fmtClock(a.startElapsed || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
@@ -2499,6 +2505,7 @@ async function loadSeg(seg) {
 }
 
 async function playSeg(seg, offsetSec) {
+  $('#recBox').open = true;
   const p = await loadSeg(seg);
   p.currentTime = Math.max(0, offsetSec);
   p.play().catch(() => {});
@@ -2895,6 +2902,41 @@ function wireAiNotes() {
     renderAiStatus();
   };
   $('#aiRowNow').onclick = () => runAiNotes({ manual: true });
+  // Recordings and Live summary fold away; their open/closed state is remembered.
+  for (const [id, key, def] of [['#recBox', 'cnt-rec-open', false], ['#liveBox', 'cnt-live-open', true]]) {
+    const d = $(id);
+    let v = null;
+    try { v = localStorage.getItem(key); } catch {}
+    d.open = v === null ? def : v === '1';
+    d.addEventListener('toggle', () => { try { localStorage.setItem(key, d.open ? '1' : '0'); } catch {} });
+  }
+  // Drag the bar above the transcript to share the space between the boxes above and the transcript.
+  const top = $('#lectureTop');
+  const setTopH = (px) => {
+    top.style.maxHeight = px == null ? '' : `${Math.max(0, Math.round(px))}px`;
+  };
+  try { const v = localStorage.getItem('cnt-lecture-top'); if (v) setTopH(Number(v)); } catch {}
+  const split = $('#lectureSplit');
+  split.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    split.setPointerCapture(e.pointerId);
+    const y0 = e.clientY;
+    const h0 = top.getBoundingClientRect().height;
+    const full = top.scrollHeight;
+    split.classList.add('drag');
+    const move = (ev) => setTopH(Math.min(full, h0 + ev.clientY - y0));
+    const up = () => {
+      split.removeEventListener('pointermove', move);
+      split.classList.remove('drag');
+      try { localStorage.setItem('cnt-lecture-top', String(top.getBoundingClientRect().height)); } catch {}
+    };
+    split.addEventListener('pointermove', move);
+    split.addEventListener('pointerup', up, { once: true });
+  });
+  split.ondblclick = () => {
+    setTopH(null);
+    try { localStorage.removeItem('cnt-lecture-top'); } catch {}
+  };
   $('#aiRowStatus').onclick = () => !getSettings().anthropicKey && settingsDialog();
   // The transcript scrolls in its own box under the buttons; offer a jump back to the newest line.
   const ts = $('#transcriptScroll');

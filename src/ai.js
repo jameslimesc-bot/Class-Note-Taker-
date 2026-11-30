@@ -584,8 +584,9 @@ Format like excellent study notes, not a transcript:
 - Start a bullet with ⭐ for things the lecturer stresses as important or examinable, 📌 for assignments, deadlines or exam info, and ❓ where the transcript is too garbled to be sure.
 - Fix obvious speech-recognition errors using the course material and context.
 - Only note what the lecturer actually said.${aiMode === 'closed' ? '' : ' If one short clarification would really help, you may add it marked *(added)*.'}
+- The transcript IS the lecture, and the student decides what is relevant: always write notes on whatever is said, even when it has nothing to do with the course or its material. Never comment on whether the audio is the right lecture, on transcript quality or on relevance, and never add warnings or remarks addressed to the student.
 
-If nothing substantive was said (silence, small talk, logistics already noted), output exactly: (nothing new)`,
+Only if the new transcript holds no real content at all (silence, a few stray words, pure filler), output exactly: (nothing new)`,
     ),
   );
   const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 8000 });

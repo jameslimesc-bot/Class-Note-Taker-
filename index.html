@@ -325,6 +325,7 @@
             <span class="grow"></span>
             <button id="aiRowNow" class="small" title="Write up the newest part of the transcript now (Ctrl+Alt+I)">Write now</button>
           </div>
+          <div id="lectureTop" class="lecture-top">
           <details class="live-box" id="liveBox" open>
             <summary><span>Live summary</span><span class="grow"></span>
               <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
@@ -333,14 +334,16 @@
             <p class="hint" id="liveHint">While you record, the lecture is summarized every few minutes, with key terms (one click makes a flashcard) and points missing from your notes.</p>
             <div id="liveList" class="live-list"></div>
           </details>
-          <div id="recBox" class="box rec-box" hidden>
-            <h4>Recordings <span id="recTotal" class="muted"></span></h4>
+          <details id="recBox" class="live-box rec-box" hidden>
+            <summary><span>Recordings</span><span class="grow"></span><span id="recTotal" class="muted"></span></summary>
             <div id="recList" class="rec-list"></div>
             <audio id="player" controls preload="metadata"></audio>
             <div class="row"><span class="muted" style="font-size:12px">Speed</span>
               <div class="seg small" id="rateSeg"><button data-rate="1">1×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2×</button></div>
               <span class="grow"></span><button id="recDownload" class="link">Download</button></div>
+          </details>
           </div>
+          <div id="lectureSplit" class="lecture-split" title="Drag to give the transcript more or less room (double-click to reset)"><span></span></div>
           <div id="transcriptScroll" class="transcript-scroll">
             <p class="hint" id="speechHint"></p>
             <div id="transcript" class="transcript"></div>
