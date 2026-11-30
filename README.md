@@ -34,11 +34,11 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **One page: your notes and the AI's together.** While you record, the AI adds formatted notes to your own page about every 45 seconds (adjustable in Settings): a heading per topic with its timestamp, bullets, **key terms**, `term :: definition` lines that become flashcards, formulas, diagrams and ⭐ / 📌 markers. It fills in what you missed rather than repeating what you typed. If you're typing at the end of the page, the AI's notes appear just above the line you're on, so you can keep going. AI-written parts have a thin blue bar on the left; edit them like anything else.
 - **Merge older lectures.** A lecture that still has a separate AI notes page shows **Merge into one page**. The AI combines both and keeps every line you wrote; if anything of yours didn't fit, it is listed under "Also in my notes". **Add below** simply puts the AI notes after yours. Your notes before the merge stay in ⋯ → History.
 - **Prefer two pages?** Settings → Lecture capture → Where the AI notes go → A separate AI notes page brings back the side-by-side AI notes view.
-- **✨ Live summaries.** Every few minutes while you record (or when you press *Summarize now*), the Live tab adds a short summary of what was just covered, the **key terms** (one click → flashcard), **points missing from your notes** (one click → added), and a question worth asking.
+- **✨ Live summaries.** Every few minutes while you record (or when you press *Summarize* in the **Lecture** tab), the live summary adds a short summary of what was just covered, the **key terms** (one click → flashcard), **points missing from your notes** (one click → added), and a question worth asking.
 - **"Today's material."** Star the sources for the current lecture (today's slides, the reading). They get priority in answers.
 - Insert any answer into your notes as a quote block with its citations.
 
-**After class (🧠 Review tab)**
+**After class (Assistant tab → Study tools)**
 - Summarize lecture · **What did I miss?** (compares your notes with today's material and the transcript) · Explain my ❓ questions · Quiz me (answers hidden until you click) · Clean up my notes (reorganizes them; one click to replace, with undo).
 - **Flashcards.** Make them from a lecture with AI, or from your own `term :: definition` lines. Review with spaced repetition (keys 1–4), or cram.
 
@@ -49,6 +49,7 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **✍️ Ask across lectures** for anything that spans the course.
 
 **Design**
+- The side panel has three tabs: **Assistant** (chat, plus Study tools for summaries, quizzes and flashcards), **Lecture** (recording, live transcript and live summary) and **Sources**. Alt+1, Alt+2 and Alt+3 switch between them.
 - A quiet, Apple-inspired interface: system font, neutral greys, one accent colour, line icons instead of emoji, a translucent sidebar and a centred, page-like writing area. Light and dark mode.
 
 **Quality of life**
@@ -129,7 +130,7 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 7. Before the exam: **🎓 Study hub** → study guide, practice tests, *My weak spots* and a study plan.
 
 ## Privacy
-- Notes, drawings, sources, transcripts, recordings and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive. (The backup file holds everything except audio recordings, which can be large; download those from the 🎙️ Audio tab.)
+- Notes, drawings, sources, transcripts, recordings and flashcards live in your browser's IndexedDB. Use **Settings → Export backup** now and then, or save lectures to Drive. (The backup file holds everything except audio recordings, which can be large; download those from the Lecture tab.)
 - In Open mode with web search on, your question is used to search the web through the Anthropic API.
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.

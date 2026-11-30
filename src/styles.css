@@ -715,3 +715,17 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .merge-bar button.small { padding: 4px 10px; font-size: 12.5px; }
 .merge-out { max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
 @media print { .rich .ai-block { border-left: none; padding-left: 0; margin-left: 0; } }
+
+/* ---------- Side panel: three tabs ---------- */
+.tabs.seg button, .subnav .seg button { justify-content: center; text-align: center; }
+.subnav { display: flex; justify-content: center; padding: 8px 12px 0; }
+.subnav[hidden] { display: none; }
+.live-box { border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; }
+.live-box > summary { display: flex; align-items: center; gap: 8px; padding: 9px 0; cursor: pointer; list-style: none; font-weight: 600; font-size: 13px; }
+.live-box > summary::-webkit-details-marker { display: none; }
+.live-box > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; margin: 0 4px 0 2px; }
+.live-box[open] > summary::before { transform: rotate(45deg); }
+.live-box .inline-check { font-weight: 400; font-size: 12px; color: var(--muted); }
+.live-box .inline-check input[type=number] { width: 44px; padding: 2px 6px; }
+.live-box[open] { padding-bottom: 10px; }
+.live-box .hint { margin: 0 0 4px; }

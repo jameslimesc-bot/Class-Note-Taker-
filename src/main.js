@@ -2940,7 +2940,7 @@ async function runLive({ manual = false } = {}) {
       question: r.question || '',
     });
     await store.put('notes', note);
-    if (S.note === note && getSettings().rightTab !== 'live') $('.tabs [data-tab=live]').classList.add('dot');
+    if (S.note === note && getSettings().rightTab !== 'transcript') $('.tabs [data-tab=transcript]').classList.add('dot');
   } catch (e) {
     if (manual) toast(e.message, { error: true, ms: 6000 });
     else console.warn('Live summary failed', e);
@@ -3880,12 +3880,25 @@ function wireRibbon() {
 
 // ---------- Panel tabs & layout ----------
 
+// Three tabs: Assistant (chat + study tools), Lecture (recording, transcript, live summary), Sources.
+// Older names still work: 'live' opens the live summary inside Lecture, 'review' the study tools.
+const TOP_TAB = { ask: 'ask', review: 'ask', transcript: 'transcript', live: 'transcript', sources: 'sources' };
 function switchTab(tab) {
+  if (!TOP_TAB[tab]) tab = 'ask';
+  const live = tab === 'live';
+  if (live) tab = 'transcript';
   setSettings({ rightTab: tab });
-  $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  if (tab === 'live') $('.tabs [data-tab=live]').classList.remove('dot');
+  const top = TOP_TAB[tab];
+  $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === top));
+  if (top === 'transcript') $('.tabs [data-tab=transcript]').classList.remove('dot');
+  $('#subAssistant').hidden = top !== 'ask';
+  $$('#subAssistant button').forEach((b) => b.classList.toggle('active', b.dataset.sub === tab));
   if (getSettings().panelHidden) togglePanel(false);
   $$('.panel .tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
+  if (live) {
+    $('#liveBox').open = true;
+    $('#liveBox').scrollIntoView({ block: 'nearest' });
+  }
   if (getSettings().focusMode) toggleFocus(false);
 }
 
@@ -4129,7 +4142,7 @@ function wire() {
       saveNow().then(() => (S.note?.driveFileId ? saveToDrive() : toast('Saved')));
     } else if (e.altKey && !mod && /^Digit[1-5]$/.test(e.code)) {
       e.preventDefault();
-      switchTab(['ask', 'live', 'transcript', 'review', 'sources'][Number(e.code.slice(-1)) - 1]);
+      switchTab(['ask', 'transcript', 'sources', 'review', 'sources'][Number(e.code.slice(-1)) - 1]);
     } else if (mod && e.altKey && e.code === 'KeyP') {
       e.preventDefault();
       playCurrentLine();
@@ -4478,3 +4491,5 @@ async function mergeIntoNotes() {
     if (out.isConnected && !e.aborted) out.innerHTML = `<p class="danger">${esc(e.message)}</p>`;
   }
 }
+
+$$('#subAssistant button').forEach((b) => (b.onclick = () => switchTab(b.dataset.sub)));

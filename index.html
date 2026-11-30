@@ -267,12 +267,13 @@
 
       <aside id="panel" class="panel">
         <nav class="tabs seg" role="tablist">
-          <button data-tab="ask" role="tab">Ask</button>
-          <button data-tab="live" role="tab" title="Live summary while you record">Live</button>
-          <button data-tab="transcript" role="tab" title="Recording and transcript">Audio</button>
-          <button data-tab="review" role="tab" title="Summaries, quizzes and flashcards for this lecture">Review</button>
-          <button data-tab="sources" role="tab" title="Course material from Google Drive or files">Sources</button>
+          <button data-tab="ask" role="tab" title="Ask questions, summaries, quizzes and flashcards (Alt+1)">Assistant</button>
+          <button data-tab="transcript" role="tab" title="Recording, live transcript and live summary (Alt+2)">Lecture</button>
+          <button data-tab="sources" role="tab" title="Course material from Google Drive or files (Alt+3)">Sources</button>
         </nav>
+        <div class="subnav" id="subAssistant">
+          <div class="seg small"><button data-sub="ask">Chat</button><button data-sub="review">Study tools</button></div>
+        </div>
 
         <section id="tab-ask" class="tab">
           <div id="chat" class="chat"></div>
@@ -305,26 +306,25 @@
           </form>
         </section>
 
-        <section id="tab-live" class="tab" hidden>
-          <div class="tab-head">
-            <button id="liveNowBtn" class="primary">Summarize now</button>
-            <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> Every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
-            <span class="grow"></span>
-            <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes"><i data-i="download"></i></button>
-          </div>
-          <p class="hint" id="liveHint">While class runs, the assistant summarizes the lecture every few minutes, pulls out key terms (one click makes a flashcard) and suggests points missing from your notes. Start recording for the transcript, or press <b>Summarize now</b> to summarize your notes so far.</p>
-          <div id="liveList" class="live-list"></div>
-        </section>
 
         <section id="tab-transcript" class="tab" hidden>
           <div class="tab-head">
             <button id="micBtn2" class="primary">Record and transcribe</button>
             <button id="catchupBtn" class="ghost">Catch me up</button>
+            <button id="liveNowBtn" class="ghost" title="Summarize the lecture so far">Summarize</button>
             <span class="grow"></span>
             <button id="transcriptCopy" class="icon-btn" title="Copy transcript"><i data-i="copy"></i></button>
             <button id="transcriptClear" class="icon-btn" title="Clear transcript"><i data-i="trash"></i></button>
           </div>
           <div id="sttStatus" class="stt-status" hidden></div>
+          <details class="live-box" id="liveBox" open>
+            <summary><span>Live summary</span><span class="grow"></span>
+              <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
+              <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes"><i data-i="download"></i></button>
+            </summary>
+            <p class="hint" id="liveHint">While you record, the lecture is summarized every few minutes, with key terms (one click makes a flashcard) and points missing from your notes.</p>
+            <div id="liveList" class="live-list"></div>
+          </details>
           <div id="recBox" class="box rec-box" hidden>
             <h4>Recordings <span id="recTotal" class="muted"></span></h4>
             <div id="recList" class="rec-list"></div>
