@@ -13,7 +13,7 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 **Two ways to write**
 - **✏️ Draw view (freehand).** Handwrite and sketch with a stylus, mouse or finger: pen with pressure, highlighter, stroke eraser, 6 colors, lined / grid / dotted / blank paper, undo and redo. **Paste or drop a slide screenshot or photo** of the whiteboard and annotate on top of it. **Pen-only mode** (✍️) ignores your palm so only the stylus draws. The page grows as you write.
 - **✨ To text** turns your handwriting into typed Markdown notes (math becomes LaTeX). The assistant also reads your sketch page when you summarize, quiz yourself or make flashcards, and when you ask a question from the Draw view.
-- **Typed notes** with the fast Markdown editor below, and lecture templates per course (Cornell, outline, lab, problem class, reading).
+- **Formatted notes, like Word or Pages.** What you see is what you get: paragraph styles (Title, Heading, Subheading, Quote, Code), fonts and sizes (the **Aa** menu), bold, italic, underline, strikethrough, text colour, highlight, alignment, bulleted, numbered and checklist items, indent, links, tables, equations (rendered with KaTeX; click one to edit it), superscript, subscript, dividers and clear formatting. Lecture templates per course (Cornell, outline, lab, problem class, reading).
 
 **📕 Closed or 🌐 Open assistant (your choice, per course)**
 - **Closed** answers only from your course sources, your notes, sketch and transcript. If your material doesn't cover something, it says so instead of guessing. Good for exam prep and courses with their own notation.
@@ -21,7 +21,7 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - Switch with the toggle in the Ask panel or **Ctrl Alt O**. The choice applies to answers, review tools, live summaries and the Study hub.
 
 **While you take notes (live class)**
-- **Fast Markdown editor.** Bullets and numbered lists continue on Enter. Tab indents. Smart symbols turn `->` into →, `!=` into ≠, `>=` into ≥. Math works with `$…$`. Write / Split / Read views.
+- **Writes the way you type.** Lists continue on Enter, Tab indents, `- ` starts a bullet, `1. ` a numbered list, `[ ] ` a checkbox, `## ` a heading. Smart symbols turn `->` into →, `!=` into ≠, `>=` into ≥. Type `/` for a quick insert menu. Your notes are also kept as Markdown behind the scenes, so the assistant, search, flashcards and exports read them cleanly.
 - **Class timer and timestamps.** Press **▶ Start class**, then **Ctrl ;** stamps `[12:34]` into your notes.
 - **One-key markers.** **Alt I** ⭐ important · **Alt Q** ❓ confusing (explain later) · **Alt A** 📌 assignment or exam info · **Alt D** `term :: definition` (becomes a flashcard).
 - **Ask without leaving your notes.** **Ctrl K** jumps to the Ask box and brings any selected text along. **Esc** jumps back. **Ctrl E** explains the line you're on while your cursor stays in your notes.
@@ -43,6 +43,9 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **🧪 Practice test**: interactive multiple choice, scored instantly with explanations. Results are remembered per topic and feed *My weak spots*; missed questions become flashcards in one click.
 - **🗣️ Teach it back** (Feynman technique): explain a concept in your own words and get a score, what's missing, misconceptions and a model answer.
 - **✍️ Ask across lectures** for anything that spans the course.
+
+**Design**
+- A quiet, Apple-inspired interface: system font, neutral greys, one accent colour, line icons instead of emoji, a translucent sidebar and a centred, page-like writing area. Light and dark mode.
 
 **Quality of life**
 - **⏺ Record class**: one button starts the class timer, the recording and the live transcript together, and shows the elapsed time. (Prefer the timer alone? Settings → Lecture capture.)

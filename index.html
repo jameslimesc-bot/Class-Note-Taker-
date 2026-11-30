@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Class Notes</title>
-    <meta name="theme-color" content="#4f46e5" />
-    <meta name="description" content="All-in-one class notes: typed and handwritten notes, lecture recording, live transcript, AI summaries grounded in your Google Drive course material, and study tools." />
+    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="description" content="All-in-one class notes: formatted and handwritten notes, lecture recording, live transcript, AI summaries grounded in your Google Drive course material, and study tools." />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
@@ -15,116 +15,191 @@
     <div id="app" class="app">
       <div class="side-scrim" id="sideScrim"></div>
       <aside id="sidebar" class="sidebar">
-        <div class="brand"><span>📓</span> Class Notes</div>
-        <div class="course-row">
-          <select id="courseSelect" aria-label="Course"></select>
-          <button id="courseEditBtn" class="icon-btn" title="Course settings">✎</button>
-          <button id="courseAddBtn" class="icon-btn" title="New course">＋</button>
+        <div class="side-top">
+          <div class="course-row">
+            <select id="courseSelect" aria-label="Course"></select>
+            <button id="courseEditBtn" class="icon-btn" title="Course settings"><i data-i="settings" data-size="15"></i></button>
+            <button id="courseAddBtn" class="icon-btn" title="New course"><i data-i="plus"></i></button>
+          </div>
+          <div class="search-row">
+            <i data-i="search" data-size="14"></i>
+            <input id="noteSearch" type="search" placeholder="Search" title="Search lectures (Ctrl+Shift+F)" />
+          </div>
         </div>
-        <button id="newNoteBtn" class="primary wide" title="Ctrl+Alt+N">＋ New lecture</button>
-        <input id="noteSearch" type="search" placeholder="Search notes… (Ctrl+Shift+F)" />
+        <button id="newNoteBtn" class="new-note" title="New lecture (Ctrl+Alt+N)"><i data-i="plus" data-size="15"></i> New lecture</button>
         <div id="setupCard" class="setup-card" hidden></div>
         <ul id="noteList" class="note-list"></ul>
         <div class="side-foot">
-          <button id="studyBtn" class="ghost wide">🎓 Study hub</button>
-          <button id="cardsBtn" class="ghost wide">🃏 Flashcards <span id="dueCount" class="pill" title="Cards due for review"></span></button>
-          <button id="deadlinesBtn" class="ghost wide">📌 Deadlines &amp; to-dos <span id="todoCount" class="pill"></span></button>
+          <button id="studyBtn" class="side-link"><i data-i="study"></i> Study</button>
+          <button id="cardsBtn" class="side-link"><i data-i="cards"></i> Flashcards <span id="dueCount" class="pill" title="Cards due for review"></span></button>
+          <button id="deadlinesBtn" class="side-link"><i data-i="deadlines"></i> Deadlines <span id="todoCount" class="pill"></span></button>
           <div class="side-icons">
             <div class="pomo" id="pomo">
-              <button id="pomoBtn" class="ghost" title="Focus timer (Pomodoro). Click to start or pause">🍅 <span id="pomoTime">25:00</span> <span id="pomoPhase" class="muted"></span></button>
-              <button id="pomoReset" class="icon-btn" title="Reset timer" hidden>↺</button>
+              <button id="pomoBtn" class="icon-btn" title="Focus timer (Pomodoro). Click to start or pause"><i data-i="timer"></i> <span id="pomoTime">25:00</span> <span id="pomoPhase" class="muted"></span></button>
+              <button id="pomoReset" class="icon-btn" title="Reset timer" hidden><i data-i="refresh" data-size="14"></i></button>
             </div>
             <span class="grow"></span>
-            <button id="paletteBtn" class="icon-btn" title="Command palette: every action and lecture (Ctrl+P)">⌘</button>
-            <button id="themeBtn" class="icon-btn" title="Dark mode (Ctrl+Alt+T)">🌙</button>
-            <button id="helpBtn" class="icon-btn" title="Keyboard shortcuts (Ctrl+/)">⌨️</button>
-            <button id="settingsBtn" class="icon-btn" title="Settings">⚙️</button>
+            <button id="paletteBtn" class="icon-btn" title="Command palette (Ctrl+P)"><i data-i="command"></i></button>
+            <button id="themeBtn" class="icon-btn" title="Dark mode (Ctrl+Alt+T)"><i data-i="moon"></i></button>
+            <button id="helpBtn" class="icon-btn" title="Keyboard shortcuts (Ctrl+/)"><i data-i="keyboard"></i></button>
+            <button id="settingsBtn" class="icon-btn" title="Settings"><i data-i="settings"></i></button>
           </div>
         </div>
       </aside>
 
       <main id="main" class="main">
         <header class="note-head">
-          <button id="sidebarToggle" class="icon-btn" title="Toggle sidebar (Ctrl+Alt+B)">☰</button>
+          <button id="sidebarToggle" class="icon-btn" title="Show / hide sidebar (Ctrl+Alt+B)"><i data-i="menu"></i></button>
           <div class="title-wrap">
-            <input id="noteTitle" class="note-title" placeholder="Lecture title" aria-label="Lecture title" />
+            <input id="noteTitle" class="note-title" placeholder="Untitled lecture" aria-label="Lecture title" />
             <div class="title-meta"><input id="noteDate" type="date" class="note-date" aria-label="Lecture date" /><span id="noteMeta" class="muted"></span></div>
           </div>
           <div class="seg views" role="group" aria-label="View">
-            <button data-view="edit" title="Write: just your typed notes, fastest for typing in class"><span class="ic">✍️</span><span class="lbl">Write</span></button>
-            <button data-view="split" title="Split: typing on the left, the formatted version on the right"><span class="ic">◫</span><span class="lbl">Split</span></button>
-            <button data-view="preview" title="Read: the formatted version only (headings, math, checkboxes, clickable ▶ timestamps). Ctrl+Shift+P cycles views"><span class="ic">📖</span><span class="lbl">Read</span></button>
-            <button data-view="ai" title="AI notes: your notes beside notes the AI writes live from the transcript (you can edit them)"><span class="ic">✨</span><span class="lbl">AI notes</span></button>
-            <button data-view="draw" title="Draw: handwrite, sketch, annotate slides"><span class="ic">✏️</span><span class="lbl">Draw</span></button>
+            <button data-view="edit" title="Notes: your formatted notes"><i data-i="file" data-size="15"></i><span class="lbl">Notes</span></button>
+            <button data-view="ai" title="AI notes: your notes beside notes the AI writes live from the transcript (editable)"><i data-i="sparkles" data-size="15"></i><span class="lbl">AI notes</span></button>
+            <button data-view="draw" title="Draw: handwrite, sketch and annotate slides"><i data-i="pencil" data-size="15"></i><span class="lbl">Draw</span></button>
           </div>
           <div class="class-controls">
-            <button id="classBtn" class="class-btn" title="Record class: starts the class timer, the audio recording and the live transcript together (Ctrl+Alt+S)"><span class="rec-dot"></span><span id="classLabel">Record class</span><span id="timer" class="timer"></span></button>
-            <button id="micBtn" class="icon-btn" title="Record + live transcript only (Ctrl+Alt+M)" hidden>🎙️</button>
+            <button id="classBtn" class="class-btn" title="Record class: starts the class timer, the audio recording and the live transcript together (Ctrl+Alt+S)"><span class="rec-dot"></span><span id="classLabel">Record</span><span id="timer" class="timer"></span></button>
+            <button id="micBtn" class="icon-btn" title="Record + live transcript only (Ctrl+Alt+M)" hidden><i data-i="mic"></i></button>
           </div>
           <div class="head-tools">
-          <button id="panelToggle" class="icon-btn" title="Show / hide the assistant panel (Ctrl+Alt+J)">◨</button>
-          <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)">⤢</button>
-          <div class="menu-wrap">
-            <button id="moreBtn" class="icon-btn" title="More">⋯</button>
-            <div id="moreMenu" class="menu" hidden>
-              <button data-act="drive-save">☁️ Save to Google Drive</button>
-              <button data-act="export-md">⬇️ Download Markdown</button>
-              <button data-act="print">🖨️ Print / PDF</button>
-              <button data-act="copy-md">📋 Copy all notes</button>
-              <button data-act="history">🕘 Restore earlier version</button>
-              <button data-act="pin">📍 Pin / unpin lecture</button>
-              <button data-act="duplicate">⧉ Duplicate lecture</button>
-              <hr />
-              <button data-act="delete" class="danger">🗑️ Delete lecture</button>
+            <button id="panelToggle" class="icon-btn" title="Show / hide the assistant panel (Ctrl+Alt+J)"><i data-i="panel"></i></button>
+            <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)"><i data-i="focus"></i></button>
+            <div class="menu-wrap">
+              <button id="moreBtn" class="icon-btn" title="More"><i data-i="more"></i></button>
+              <div id="moreMenu" class="menu" hidden>
+                <button data-act="drive-save"><i data-i="cloud"></i> Save to Google Drive</button>
+                <button data-act="export-md"><i data-i="download"></i> Download as Markdown</button>
+                <button data-act="print"><i data-i="print"></i> Print or save as PDF</button>
+                <button data-act="copy-md"><i data-i="copy"></i> Copy all notes</button>
+                <button data-act="history"><i data-i="history"></i> Restore earlier version</button>
+                <button data-act="pin"><i data-i="pin"></i> Pin or unpin lecture</button>
+                <button data-act="duplicate"><i data-i="copy"></i> Duplicate lecture</button>
+                <hr />
+                <button data-act="delete" class="danger"><i data-i="trash"></i> Delete lecture</button>
+              </div>
             </div>
           </div>
-          </div>
         </header>
-        <div class="toolbar" id="toolbar">
-          <button data-fmt="h2" title="Heading (Ctrl+Alt+1/2/3)"><b>H</b></button>
-          <button data-fmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
-          <button data-fmt="bullet" title="Bullet list">•≡</button>
-          <button data-fmt="todo" title="Checkbox to-do">☑</button>
-          <button data-fmt="math" title="Math $…$ (Ctrl+M)">∑</button>
-          <span class="sep"></span>
-          <button data-fmt="time" title="Insert timestamp (Ctrl+;)">🕒</button>
-          <button data-fmt="star" title="Mark important (Alt+I)">⭐</button>
-          <button data-fmt="confused" title="Mark confusing – explain later (Alt+Q)">❓</button>
-          <button data-fmt="todo-pin" title="Assignment / exam info → Deadlines list (Alt+A)">📌</button>
-          <button data-fmt="def" title="Definition: term :: meaning → becomes a flashcard (Alt+D)">📖 Def</button>
-          <span class="sep"></span>
-          <button data-fmt="explain" class="ai" title="Explain selection or current line (Ctrl+E)">✨ Explain</button>
-          <button data-fmt="ask" class="ai" title="Ask about anything (Ctrl+K)">💬 Ask</button>
-          <button data-fmt="catchup" class="ai" title="What did I just miss? (Ctrl+Shift+U)">⏪ Catch up</button>
-          <span class="grow"></span>
-          <button data-fmt="palette" class="kbd-hint" title="Search every command and lecture">⌘ Commands <kbd>Ctrl P</kbd></button>
-        </div>
-        <div id="editorWrap" class="editor-wrap">
-          <textarea id="editor" spellcheck="true" placeholder="Start typing your notes…
 
-Type  /  at the start of a line for headings, checkboxes, definitions, tables and math.
-Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P finds any command or lecture."></textarea>
+        <!-- Formatting bar (Notes view) -->
+        <div class="toolbar" id="toolbar" role="toolbar" aria-label="Formatting">
+          <button data-cmd="undo" title="Undo (Ctrl+Z)"><i data-i="undo"></i></button>
+          <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)"><i data-i="redo"></i></button>
+          <span class="sep"></span>
+          <select id="fmtStyle" title="Paragraph style">
+            <option value="p">Body</option>
+            <option value="h1">Title</option>
+            <option value="h2">Heading</option>
+            <option value="h3">Subheading</option>
+            <option value="quote">Quote</option>
+            <option value="code">Code</option>
+          </select>
+          <div class="pop-wrap">
+            <button data-pop="font" title="Font and size" class="aa-btn">Aa<i data-i="chevron" data-size="12"></i></button>
+            <div class="popover form-pop" data-popover="font" hidden>
+              <label>Font
+                <select id="fmtFont">
+                  <option value="">System</option>
+                  <option value="'New York', 'Iowan Old Style', Georgia, serif">Serif</option>
+                  <option value="ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif">Rounded</option>
+                  <option value="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">Mono</option>
+                  <option value="'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', cursive">Handwriting</option>
+                </select></label>
+              <label>Size
+                <select id="fmtSize">
+                  <option value="">Default</option>
+                  <option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>32</option><option>40</option>
+                </select></label>
+            </div>
+          </div>
+          <span class="sep"></span>
+          <button data-cmd="bold" title="Bold (Ctrl+B)"><i data-i="bold"></i></button>
+          <button data-cmd="italic" title="Italic (Ctrl+I)"><i data-i="italic"></i></button>
+          <button data-cmd="underline" title="Underline (Ctrl+U)"><i data-i="underline"></i></button>
+          <button data-cmd="strike" title="Strikethrough (Ctrl+Shift+S)"><i data-i="strike"></i></button>
+          <div class="pop-wrap">
+            <button data-pop="color" title="Text colour" class="has-swatch"><i data-i="color"></i><span class="swatch-bar" id="colorBar"></span></button>
+            <div class="popover" data-popover="color" hidden></div>
+          </div>
+          <div class="pop-wrap">
+            <button data-pop="highlight" title="Highlight" class="has-swatch"><i data-i="highlight"></i><span class="swatch-bar" id="hlBar"></span></button>
+            <div class="popover" data-popover="highlight" hidden></div>
+          </div>
+          <span class="sep"></span>
+          <div class="pop-wrap">
+            <button data-pop="align" title="Alignment" id="alignBtn"><span id="alignIcon"><i data-i="align-left"></i></span><i data-i="chevron" data-size="12"></i></button>
+            <div class="popover row-pop" data-popover="align" hidden>
+              <button data-cmd="align-left" title="Align left (Ctrl+Shift+L)"><i data-i="align-left"></i></button>
+              <button data-cmd="align-center" title="Centre (Ctrl+Shift+E)"><i data-i="align-center"></i></button>
+              <button data-cmd="align-right" title="Align right (Ctrl+Shift+R)"><i data-i="align-right"></i></button>
+              <button data-cmd="align-justify" title="Justify (Ctrl+Shift+J)"><i data-i="align-justify"></i></button>
+            </div>
+          </div>
+          <button data-cmd="bullets" title="Bulleted list"><i data-i="bullets"></i></button>
+          <button data-cmd="numbers" title="Numbered list"><i data-i="numbers"></i></button>
+          <button data-cmd="checklist" title="Checklist"><i data-i="checklist"></i></button>
+          <span class="sep"></span>
+          <button data-cmd="link" title="Link"><i data-i="link"></i></button>
+          <button data-cmd="table" title="Insert table"><i data-i="table"></i></button>
+          <button data-cmd="math" title="Equation (Ctrl+M)"><i data-i="math"></i></button>
+          <div class="pop-wrap">
+            <button data-pop="more" title="More formatting"><i data-i="more"></i></button>
+            <div class="popover list-pop" data-popover="more" hidden>
+              <button data-cmd="indent"><i data-i="indent"></i> Increase indent <kbd>Tab</kbd></button>
+              <button data-cmd="outdent"><i data-i="outdent"></i> Decrease indent <kbd>Shift Tab</kbd></button>
+              <hr />
+              <button data-cmd="sup"><i data-i="sup"></i> Superscript</button>
+              <button data-cmd="sub"><i data-i="sub"></i> Subscript</button>
+              <button data-cmd="code-inline"><i data-i="code"></i> Inline code</button>
+              <button data-cmd="rule"><i data-i="rule"></i> Divider</button>
+              <button data-cmd="table-row"><i data-i="table"></i> Table: add row</button>
+              <button data-cmd="table-col"><i data-i="table"></i> Table: add column</button>
+              <button data-cmd="table-del"><i data-i="trash"></i> Table: delete table</button>
+              <hr />
+              <button data-cmd="clear"><i data-i="clear"></i> Clear formatting</button>
+            </div>
+          </div>
+          <div class="pop-wrap">
+            <button data-pop="mark" title="Study marks: important, confusing, deadline, definition, timestamp" class="mark-btn"><i data-i="star"></i><span class="lbl">Mark</span><i data-i="chevron" data-size="12"></i></button>
+            <div class="popover list-pop" data-popover="mark" hidden>
+              <button data-cmd="star"><i data-i="star"></i> Important <kbd>Alt I</kbd></button>
+              <button data-cmd="confused"><i data-i="question"></i> Confusing, explain later <kbd>Alt Q</kbd></button>
+              <button data-cmd="todo-pin"><i data-i="pin"></i> Deadline or exam info <kbd>Alt A</kbd></button>
+              <button data-cmd="def"><i data-i="book"></i> Definition (flashcard) <kbd>Alt D</kbd></button>
+              <button data-cmd="time"><i data-i="clock"></i> Timestamp <kbd>Ctrl ;</kbd></button>
+            </div>
+          </div>
+          <span class="grow"></span>
+          <button data-cmd="explain" class="text-btn" title="Explain the selection or current line (Ctrl+E)"><i data-i="sparkles"></i><span class="lbl">Explain</span></button>
+          <button data-cmd="ask" class="text-btn" title="Ask about anything (Ctrl+K)"><i data-i="chat"></i><span class="lbl">Ask</span></button>
+          <button data-cmd="catchup" class="text-btn" title="What did I just miss? (Ctrl+Shift+U)"><i data-i="rewind"></i><span class="lbl">Catch up</span></button>
+        </div>
+
+        <div id="editorWrap" class="editor-wrap">
+          <div id="editor" class="editor-scroll"></div>
           <div id="preview" class="md preview"></div>
           <div id="aiPane" class="ai-pane">
             <div class="ai-bar">
-              <b>✨ AI live notes</b>
+              <b>AI notes</b>
               <span id="aiStatus" class="muted ai-status"></span>
               <span class="grow"></span>
-              <div class="seg small" id="aiViewSeg" title="Formatted view, or edit the Markdown">
+              <div class="seg small" id="aiViewSeg" title="Formatted view, or edit the text">
                 <button data-aiview="read">Formatted</button>
-                <button data-aiview="edit">✎ Edit</button>
+                <button data-aiview="edit">Edit</button>
               </div>
-              <label class="inline-check" title="Write notes automatically while 🎙️ transcribes"><input type="checkbox" id="aiAuto" /> auto</label>
-              <button id="aiNow" class="icon-btn" title="Update now from the newest transcript (Ctrl+Alt+I)">⟳</button>
-              <button id="aiWide" class="icon-btn" title="Show only the AI notes (hide my notes column)">⇔</button>
+              <label class="inline-check" title="Write notes automatically while recording"><input type="checkbox" id="aiAuto" /> Auto</label>
+              <button id="aiNow" class="icon-btn" title="Update now from the newest transcript (Ctrl+Alt+I)"><i data-i="refresh"></i></button>
+              <button id="aiWide" class="icon-btn" title="Show only the AI notes"><i data-i="columns"></i></button>
               <div class="menu-wrap">
-                <button id="aiMore" class="icon-btn" title="More">⋯</button>
+                <button id="aiMore" class="icon-btn" title="More"><i data-i="more"></i></button>
                 <div id="aiMenu" class="menu" hidden>
-                  <button data-ai="copy">↳ Copy all into my notes</button>
-                  <button data-ai="replace">⇄ Use as my notes (replace)</button>
-                  <button data-ai="redo">↻ Rewrite from the full transcript</button>
+                  <button data-ai="copy"><i data-i="copy"></i> Copy into my notes</button>
+                  <button data-ai="replace"><i data-i="file"></i> Use as my notes (replace)</button>
+                  <button data-ai="redo"><i data-i="refresh"></i> Rewrite from the full transcript</button>
                   <hr />
-                  <button data-ai="clear" class="danger">🗑️ Clear AI notes</button>
+                  <button data-ai="clear" class="danger"><i data-i="trash"></i> Clear AI notes</button>
                 </div>
               </div>
             </div>
@@ -137,26 +212,26 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
           <div id="inkWrap" class="ink-wrap">
             <div class="ink-bar" id="inkBar">
               <div class="seg" id="inkTools">
-                <button data-tool="pen" title="Pen (P)">✒️</button>
-                <button data-tool="hl" title="Highlighter (H)">🖍️</button>
-                <button data-tool="eraser" title="Eraser (E) — erases whole strokes">🧽</button>
-                <button data-tool="move" title="Move / resize images (V)">✋</button>
+                <button data-tool="pen" title="Pen (P)"><i data-i="pen"></i></button>
+                <button data-tool="hl" title="Highlighter (H)"><i data-i="highlight"></i></button>
+                <button data-tool="eraser" title="Eraser (E): erases whole strokes"><i data-i="eraser"></i></button>
+                <button data-tool="move" title="Move and resize images (V)"><i data-i="hand"></i></button>
               </div>
               <div class="swatches" id="inkColors"></div>
               <input type="range" id="inkWidth" min="1" max="12" step="0.5" title="Pen size" />
               <span class="sep"></span>
-              <button id="inkUndo" class="icon-btn" title="Undo (Ctrl+Z)">↶</button>
-              <button id="inkRedo" class="icon-btn" title="Redo (Ctrl+Shift+Z)">↷</button>
+              <button id="inkUndo" class="icon-btn" title="Undo (Ctrl+Z)"><i data-i="undo"></i></button>
+              <button id="inkRedo" class="icon-btn" title="Redo (Ctrl+Shift+Z)"><i data-i="redo"></i></button>
               <select id="inkBg" title="Paper"><option value="lined">Lined</option><option value="grid">Grid</option><option value="dots">Dots</option><option value="blank">Blank</option></select>
-              <label class="icon-btn" title="Insert image / slide screenshot to annotate (or paste with Ctrl+V)">🖼️<input type="file" id="inkImage" accept="image/*" hidden /></label>
-              <button id="inkDelImg" class="icon-btn" title="Delete selected image" hidden>🗑️</button>
+              <label class="icon-btn" title="Insert an image or slide screenshot to annotate (or paste with Ctrl+V)"><i data-i="image"></i><input type="file" id="inkImage" accept="image/*" hidden /></label>
+              <button id="inkDelImg" class="icon-btn" title="Delete selected image" hidden><i data-i="trash"></i></button>
               <span class="sep"></span>
-              <button id="inkToText" class="ai" title="Turn your handwriting into typed notes">✨ To text</button>
-              <button id="inkAsk" class="ai" title="Ask the assistant about this page">💬 Ask about page</button>
+              <button id="inkToText" class="text-btn" title="Turn your handwriting into typed notes"><i data-i="type"></i> To text</button>
+              <button id="inkAsk" class="text-btn" title="Ask the assistant about this page"><i data-i="chat"></i> Ask</button>
               <span class="grow"></span>
-              <button id="inkPenOnly" class="icon-btn" title="Pen-only mode: fingers scroll, only a stylus draws (palm rejection)">✍️</button>
-              <button id="inkExport" class="icon-btn" title="Download as PNG">⬇️</button>
-              <button id="inkClear" class="icon-btn" title="Clear page">🗑️</button>
+              <button id="inkPenOnly" class="icon-btn" title="Pen-only mode: fingers scroll, only a stylus draws (palm rejection)"><i data-i="pencil"></i></button>
+              <button id="inkExport" class="icon-btn" title="Download as PNG"><i data-i="download"></i></button>
+              <button id="inkClear" class="icon-btn" title="Clear page"><i data-i="trash"></i></button>
             </div>
             <div class="ink-scroll" id="inkScroll"></div>
           </div>
@@ -164,7 +239,7 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
         <footer class="status">
           <span id="saveState">Saved</span>
           <span id="wordCount"></span>
-          <span id="offline" class="offline" hidden title="Your notes still save on this device. The assistant, transcription service and Google Drive need the internet.">📴 Offline</span>
+          <span id="offline" class="offline" hidden title="Your notes still save on this device. The assistant, transcription service and Google Drive need the internet.">Offline</span>
           <span id="ctxMode" class="muted"></span>
           <span id="recState" class="rec-state" hidden><span class="dot"></span> REC <span class="meter"><span id="recLevel"></span></span></span>
           <span class="grow"></span>
@@ -175,18 +250,18 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
       <div id="panelResizer" class="resizer" title="Drag to resize"></div>
 
       <aside id="panel" class="panel">
-        <nav class="tabs" role="tablist">
-          <button data-tab="ask" role="tab">💬 Ask</button>
-          <button data-tab="live" role="tab" title="Live summary: the AI summarizes the lecture every few minutes while you record">✨ Live</button>
-          <button data-tab="transcript" role="tab">🎙️ Audio</button>
-          <button data-tab="review" role="tab">🧠 Review</button>
-          <button data-tab="sources" role="tab">📚 Sources</button>
+        <nav class="tabs seg" role="tablist">
+          <button data-tab="ask" role="tab">Ask</button>
+          <button data-tab="live" role="tab" title="Live summary while you record">Live</button>
+          <button data-tab="transcript" role="tab" title="Recording and transcript">Audio</button>
+          <button data-tab="review" role="tab" title="Summaries, quizzes and flashcards for this lecture">Review</button>
+          <button data-tab="sources" role="tab" title="Course material from Google Drive or files">Sources</button>
         </nav>
 
         <section id="tab-ask" class="tab">
           <div id="chat" class="chat"></div>
           <form id="askForm" class="ask-form">
-            <div id="selChip" class="sel-chip" hidden><span></span><button type="button" title="Remove">✕</button></div>
+            <div id="selChip" class="sel-chip" hidden><span></span><button type="button" title="Remove"><i data-i="x" data-size="13"></i></button></div>
             <div class="chips" title="One-tap questions about your selection, what you typed, or what's being discussed now">
               <button type="button" data-q="explain">Explain</button>
               <button type="button" data-q="example">Example</button>
@@ -195,20 +270,20 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
               <button type="button" data-q="connect">Connect</button>
             </div>
             <div class="ask-row">
-              <textarea id="askInput" rows="2" placeholder="Ask about the course…  (Enter to send, Esc back to notes)"></textarea>
-              <button id="askSend" class="primary" type="submit" title="Send">➤</button>
+              <textarea id="askInput" rows="2" placeholder="Ask about the course…"></textarea>
+              <button id="askSend" class="send" type="submit" title="Send (Enter)"><i data-i="send" data-size="17"></i></button>
             </div>
             <div class="ask-opts">
               <div class="seg small" id="modeSeg" title="Closed: answers only from your course material. Open: course material + general knowledge (Ctrl+Alt+O)">
-                <button type="button" data-mode="closed">📕 Closed</button>
-                <button type="button" data-mode="open">🌐 Open</button>
+                <button type="button" data-mode="closed">Closed</button>
+                <button type="button" data-mode="open">Open</button>
               </div>
               <div class="seg small" id="styleSeg" title="Answer length: Quick for class, Deep for studying (Ctrl+Shift+D)">
-                <button type="button" data-style="quick">⚡ Quick</button>
-                <button type="button" data-style="deep">🔍 Deep</button>
+                <button type="button" data-style="quick">Quick</button>
+                <button type="button" data-style="deep">Deep</button>
               </div>
               <span class="grow"></span>
-              <button type="button" id="newChatBtn" class="link" title="Clear this lecture's chat">＋ New chat</button>
+              <button type="button" id="newChatBtn" class="link" title="Clear this lecture's chat">New chat</button>
               <span id="askHint" class="muted" hidden></span>
             </div>
           </form>
@@ -216,33 +291,33 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
 
         <section id="tab-live" class="tab" hidden>
           <div class="tab-head">
-            <button id="liveNowBtn" class="primary">✨ Summarize now</button>
-            <label class="inline-check" title="While the 🎙️ transcript is on"><input type="checkbox" id="liveAuto" /> auto every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
+            <button id="liveNowBtn" class="primary">Summarize now</button>
+            <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> Every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
             <span class="grow"></span>
-            <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes">↳</button>
+            <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes"><i data-i="download"></i></button>
           </div>
-          <p class="hint" id="liveHint">While class runs, the assistant summarizes the lecture every few minutes, pulls out key terms (one click → flashcard) and suggests things missing from your notes. Turn on 🎙️ for the transcript, or press <b>Summarize now</b> to summarize your notes so far.</p>
+          <p class="hint" id="liveHint">While class runs, the assistant summarizes the lecture every few minutes, pulls out key terms (one click makes a flashcard) and suggests points missing from your notes. Start recording for the transcript, or press <b>Summarize now</b> to summarize your notes so far.</p>
           <div id="liveList" class="live-list"></div>
         </section>
 
         <section id="tab-transcript" class="tab" hidden>
           <div class="tab-head">
-            <button id="micBtn2" class="primary">🎙️ Start transcript</button>
-            <button id="catchupBtn" class="ghost">⏪ Catch me up</button>
+            <button id="micBtn2" class="primary">Record and transcribe</button>
+            <button id="catchupBtn" class="ghost">Catch me up</button>
             <span class="grow"></span>
-            <button id="transcriptCopy" class="icon-btn" title="Copy transcript">📋</button>
-            <button id="transcriptClear" class="icon-btn" title="Clear transcript">🗑️</button>
+            <button id="transcriptCopy" class="icon-btn" title="Copy transcript"><i data-i="copy"></i></button>
+            <button id="transcriptClear" class="icon-btn" title="Clear transcript"><i data-i="trash"></i></button>
           </div>
           <div id="sttStatus" class="stt-status" hidden></div>
           <div id="recBox" class="box rec-box" hidden>
-            <h4>🔊 Recordings <span id="recTotal" class="muted"></span></h4>
+            <h4>Recordings <span id="recTotal" class="muted"></span></h4>
             <div id="recList" class="rec-list"></div>
             <audio id="player" controls preload="metadata"></audio>
             <div class="row"><span class="muted" style="font-size:12px">Speed</span>
               <div class="seg small" id="rateSeg"><button data-rate="1">1×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2×</button></div>
-              <span class="grow"></span><button id="recDownload" class="link">⬇️ Download</button></div>
+              <span class="grow"></span><button id="recDownload" class="link">Download</button></div>
           </div>
-          <p class="hint" id="speechHint">Uses your browser's speech recognition (Chrome or Edge) to transcribe the lecturer. The assistant uses the last few minutes to answer "what did they just say?" questions. Click a line to add it to your notes.</p>
+          <p class="hint" id="speechHint"></p>
           <div id="transcript" class="transcript"></div>
           <div id="interim" class="interim"></div>
         </section>
@@ -250,8 +325,8 @@ Ctrl+K asks the assistant  ·  Ctrl+E explains the line you're on  ·  Ctrl+P fi
         <section id="tab-review" class="tab" hidden>
           <div class="tool-grid" id="toolGrid"></div>
           <div class="card-gen">
-            <button id="genCardsBtn" class="ghost wide">🃏 Make flashcards from this lecture</button>
-            <button id="extractCardsBtn" class="ghost wide" title="Lines written as  term :: definition">📖 Add my "term :: definition" lines as cards</button>
+            <button id="genCardsBtn" class="ghost wide"><i data-i="cards"></i> Make flashcards from this lecture</button>
+            <button id="extractCardsBtn" class="ghost wide" title="Lines written as  term :: definition"><i data-i="book"></i> Add my "term :: definition" lines as cards</button>
           </div>
           <div id="reviewOut" class="review-out"></div>
         </section>

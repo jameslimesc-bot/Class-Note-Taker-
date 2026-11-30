@@ -1,7 +1,8 @@
 import './styles.css';
 import { store, uid, exportAll, importAll } from './store.js';
 import { getSettings, setSettings, MODELS } from './settings.js';
-import { createEditor } from './editor.js';
+import { createRichEditor } from './richeditor.js';
+import { icon, hydrateIcons } from './icons.js';
 import { renderMarkdown, plainWithCites, esc } from './render.js';
 import { ask, runTool, TOOLS, makeFlashcards, contextMode, testKey, liveSummary, liveNotes, studyTool, STUDY, practiceTest, readHandwriting, AI_MODES } from './ai.js';
 import { LiveTranscriber, speechSupported, browserSpeechLikelyWorks } from './speech.js';
@@ -37,9 +38,11 @@ const S = {
   syncing: false,
 };
 
+hydrateIcons();
+
 const els = {
   app: $('#app'),
-  editor: $('#editor'),
+  editor: null, // the rich editor (created below)
   preview: $('#preview'),
   editorWrap: $('#editorWrap'),
   title: $('#noteTitle'),
@@ -53,6 +56,31 @@ const els = {
   toast: $('#toast'),
   citePop: $('#citePop'),
 };
+
+els.editor = createRichEditor($('#editor'), {
+  placeholder: 'Start typing. Type / for headings, lists, checklists, tables and equations.',
+  getSettings,
+  onChange: () => onEdit(),
+  onMathClick: (...a) => onMathClick(...a),
+  keys: {
+    'Mod-e': () => explainHere(),
+    'Mod-k': () => fmtCmd('ask'),
+    'Mod-;': () => fmtCmd('time'),
+    'Mod-m': () => fmtCmd('math'),
+    'Alt-i': () => fmtCmd('star'),
+    'Alt-q': () => fmtCmd('confused'),
+    'Alt-a': () => fmtCmd('todo-pin'),
+    'Alt-d': () => fmtCmd('def'),
+    // "Timestamp every new paragraph" (Settings): add one when Enter starts a new top-level paragraph.
+    Enter: () => {
+      if (!getSettings().autoTimestamp) return false;
+      const ed = els.editor.editor;
+      const { $from } = ed.state.selection;
+      if ($from.depth !== 1 || $from.parent.type.name !== 'paragraph' || !$from.parent.textContent.trim()) return false;
+      return ed.chain().splitBlock().insertContent(`${getTimestamp()} `).run();
+    },
+  },
+});
 
 // ---------- Small utilities ----------
 
@@ -129,7 +157,7 @@ function applyAppearance() {
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#181a21' : '#4f46e5');
   const tb = document.getElementById('themeBtn');
   if (tb) {
-    tb.textContent = dark ? '☀️' : '🌙';
+    tb.innerHTML = icon(dark ? 'sun' : 'moon');
     tb.title = `${dark ? 'Light' : 'Dark'} mode (Ctrl+Alt+T)`;
   }
   try {
@@ -269,9 +297,9 @@ function renderNoteList() {
     } else snip = esc(previewLine(content || n.aiNotes || ''));
     const confused = (content.match(/❓/g) || []).length;
     const li = h(`<li class="${S.note?.id === n.id ? 'active' : ''}" data-id="${n.id}">
-      <span class="t">${n.pinned && q ? '<span class="pin" title="Pinned">📍</span>' : ''}${esc(n.title || 'Untitled lecture')}</span>
+      <span class="t">${n.pinned && q ? `<span class="pin" title="Pinned">${icon('pin', 12)}</span>` : ''}${esc(n.title || 'Untitled lecture')}</span>
       ${snip ? `<span class="snip">${snip}</span>` : ''}
-      <span class="d"><span>${esc(shortDate(n.date))}</span>${confused ? `<span title="Open questions">❓${confused}</span>` : ''}${n.hasAudio ? '<span title="Has recording">🔊</span>' : n.transcript?.length ? '<span title="Has transcript">🎙️</span>' : ''}${hasInk(n.ink) ? '<span title="Has handwritten page">✏️</span>' : ''}${n.aiNotes?.trim() ? '<span title="Has AI live notes">✨</span>' : ''}</span>
+      <span class="d"><span>${esc(shortDate(n.date))}</span>${confused ? `<span title="Open questions">${icon('question', 12)}${confused}</span>` : ''}${n.hasAudio ? `<span title="Has recording">${icon('audio', 12)}</span>` : n.transcript?.length ? `<span title="Has transcript">${icon('mic', 12)}</span>` : ''}${hasInk(n.ink) ? `<span title="Has handwritten page">${icon('pencil', 12)}</span>` : ''}${n.aiNotes?.trim() ? `<span title="Has AI notes">${icon('sparkles', 12)}</span>` : ''}</span>
       <button class="note-more icon-btn" title="Pin, rename, duplicate, move, delete">⋯</button>
     </li>`);
     li.onclick = (e) => {
@@ -311,7 +339,7 @@ function shortDate(d) {
 }
 
 function noteGroup(n) {
-  if (n.pinned) return '📍 Pinned';
+  if (n.pinned) return 'Pinned';
   if (!n.date) return 'No date';
   const d = new Date(`${n.date}T12:00:00`);
   const now = new Date();
@@ -330,11 +358,11 @@ function noteMenu(n, anchor) {
   $('#noteMenu')?.remove();
   const others = S.courses.filter((c) => c.id !== n.courseId);
   const menu = h(`<div id="noteMenu" class="menu floating">
-    <button data-a="pin">${n.pinned ? '📍 Unpin' : '📍 Pin to top'}</button>
-    <button data-a="rename">✎ Rename</button>
-    <button data-a="dup">⧉ Duplicate</button>
-    ${others.length ? `<div class="menu-label">Move to course</div>${others.map((c) => `<button data-move="${c.id}">↪ ${esc(c.name)}</button>`).join('')}` : ''}
-    <hr /><button data-a="del" class="danger">🗑️ Delete</button></div>`);
+    <button data-a="pin">${icon('pin')} ${n.pinned ? 'Unpin' : 'Pin to top'}</button>
+    <button data-a="rename">${icon('pencil')} Rename</button>
+    <button data-a="dup">${icon('copy')} Duplicate</button>
+    ${others.length ? `<div class="menu-label">Move to course</div>${others.map((c) => `<button data-move="${c.id}">${icon('folder')} ${esc(c.name)}</button>`).join('')}` : ''}
+    <hr /><button data-a="del" class="danger">${icon('trash')} Delete</button></div>`);
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.min(r.left, window.innerWidth - 240)}px`;
@@ -522,7 +550,7 @@ async function openNote(id) {
   setSettings({ lastNoteId: id });
   els.title.value = n.title;
   els.date.value = n.date || '';
-  els.editor.value = n.content;
+  els.editor.load({ html: n.html && n.htmlMd === n.content ? n.html : null, md: n.content });
   renderNoteList();
   renderPreview();
   renderChat();
@@ -552,14 +580,17 @@ async function saveNow() {
   const n = S.note;
   if (!n) return;
   const content = els.editor.value;
-  const changed = content !== n.content || els.title.value !== n.title || els.date.value !== n.date;
+  const html = els.editor.html;
+  const changed = content !== n.content || html !== n.html || els.title.value !== n.title || els.date.value !== n.date;
   if (!changed && $('#saveState').textContent === 'Saved') return;
   if (content !== n.content && Date.now() - lastSnapshotAt > 10 * 60000 && n.content.trim()) {
-    n.history.push({ at: Date.now(), content: n.content });
+    n.history.push({ at: Date.now(), content: n.content, html: n.html });
     if (n.history.length > 20) n.history.shift();
     lastSnapshotAt = Date.now();
   }
   n.content = content;
+  n.html = html; // full formatting (fonts, colours, alignment…)
+  n.htmlMd = content; // the Markdown this HTML corresponds to
   n.title = els.title.value.trim() || 'Untitled lecture';
   n.date = els.date.value;
   n.updatedAt = Date.now();
@@ -576,7 +607,6 @@ function onEdit() {
   $('#saveState').textContent = 'Editing…';
   scheduleSave();
   updateCounts();
-  if (getSettings().viewMode !== 'edit') renderPreviewSoon();
 }
 
 function updateCounts() {
@@ -586,9 +616,9 @@ function updateCounts() {
   if (!n) return;
   const rec = (S.audio || []).reduce((a, x) => a + (x.duration || 0), 0);
   const bits = [S.course?.name];
-  if (rec) bits.push(`🔊 ${fmtClock(rec)}`);
-  else if (n.transcript?.length) bits.push(`🎙️ ${n.transcript.length} lines`);
-  if (n.driveLink) bits.push('☁️ in Drive');
+  if (rec) bits.push(`${fmtClock(rec)} recorded`);
+  else if (n.transcript?.length) bits.push('Transcript');
+  if (n.driveLink) bits.push('In Drive');
   $('#noteMeta').textContent = bits.filter(Boolean).join(' · ');
 }
 
@@ -598,7 +628,8 @@ function rememberPos() {
   if (!S.note) return;
   try {
     const all = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
-    all[S.note.id] = { s: els.editor.selectionStart, e: els.editor.selectionEnd, top: els.editor.scrollTop, at: Date.now() };
+    const sel = els.editor.getSelection();
+    all[S.note.id] = { s: sel.from, e: sel.to, top: els.editor.scrollTop, at: Date.now() };
     const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
     for (const k of keys.slice(100)) delete all[k];
     localStorage.setItem(POS_KEY, JSON.stringify(all));
@@ -609,13 +640,11 @@ function restorePos(n) {
   try {
     p = JSON.parse(localStorage.getItem(POS_KEY) || '{}')[n.id];
   } catch {}
-  const len = els.editor.value.length;
-  if (p && p.e <= len) {
-    els.editor.setSelectionRange(p.s, p.e);
+  if (p) {
+    els.editor.setSelection({ from: p.s, to: p.e });
     requestAnimationFrame(() => (els.editor.scrollTop = p.top));
   } else {
-    // First time: put the cursor at the end, ready to keep writing.
-    els.editor.setSelectionRange(len, len);
+    // First time: the cursor is at the end, ready to keep writing.
     requestAnimationFrame(() => (els.editor.scrollTop = els.editor.scrollHeight));
   }
 }
@@ -643,6 +672,7 @@ function renderPreview() {
 }
 
 function setView(mode) {
+  if (mode === 'split' || mode === 'preview') mode = 'edit'; // older views: the editor is formatted now
   setSettings({ viewMode: mode });
   els.editorWrap.className = `editor-wrap ${mode}`;
   $$('.note-head .seg button').forEach((b) => b.classList.toggle('active', b.dataset.view === mode));
@@ -656,8 +686,7 @@ function setView(mode) {
     ink.layout();
     return;
   }
-  if (mode === 'split' || mode === 'preview') renderPreview();
-  if (mode !== 'preview' && !(mode === 'ai' && getSettings().aiOnly)) els.editor.focus();
+  if (!(mode === 'ai' && getSettings().aiOnly)) els.editor.focus({ preventScroll: true });
 }
 
 // ---------- Class timer ----------
@@ -708,7 +737,7 @@ function renderTimer() {
   $('#micBtn').hidden = rec;
   btn.title = rec
     ? `${running ? 'Pause' : 'Start'} the class: timer, audio recording and live transcript together (Ctrl+Alt+S)`
-    : `${running ? 'Pause' : 'Start'} the class timer (Ctrl+Alt+S). Recording is separate: 🎙️`;
+    : `${running ? 'Pause' : 'Start'} the class timer (Ctrl+Alt+S). Recording is separate: use the microphone button.`;
 }
 setInterval(() => S.note?.classResumedAt && renderTimer(), 1000);
 
@@ -788,10 +817,10 @@ function startTranscriber(note, engine) {
 function onSttState(t, note, engine, state, detail) {
   if (t && S.transcriber !== t) return; // an engine we already replaced
   if (state === 'on') {
-    setSttStatus(engine === 'browser' ? '✅ Live transcript on (browser speech service)' : `✅ Live transcript on (on-device${detail === 'webgpu' ? ', using your GPU' : ''}; a few seconds behind)`, 'ok');
+    setSttStatus(engine === 'browser' ? 'Live transcript on (browser speech service)' : `Live transcript on (on-device${detail === 'webgpu' ? ', using your GPU' : ''}; a few seconds behind)`, 'ok');
   } else if (state === 'error') {
     console.warn('Transcription error', detail);
-    setSttStatus(engine === 'browser' && detail === 'network' ? '⚠️ Speech service connection problem, retrying… (recording continues)' : `⚠️ Transcription problem: ${detail}. Retrying…`, 'warn');
+    setSttStatus(engine === 'browser' && detail === 'network' ? 'Speech service connection problem, retrying… (recording continues)' : `Transcription problem: ${detail}. Retrying…`, 'warn');
   } else if (state === 'unavailable') {
     const why = { 'not-allowed': 'the browser blocked its speech service', 'service-not-allowed': 'the browser blocked its speech service', 'audio-capture': 'it could not get the microphone', 'no-response': 'its speech service is not responding', 'no-transcript': 'it heard sound but returned no text', network: 'its speech service is unreachable' }[detail] ||
       (/fetch|network|load|404|connect/i.test(detail || '') ? "the speech model couldn't be downloaded (it needs the internet the first time, and huggingface.co must not be blocked, e.g. by school Wi-Fi)" : detail);
@@ -801,7 +830,7 @@ function onSttState(t, note, engine, state, detail) {
       startTranscriber(note, 'ondevice');
     } else {
       S.transcriber = null;
-      setSttStatus(`❌ Live transcript unavailable: ${why}.${recNote} You can change the engine in ⚙️ Settings → Live transcription engine.`, 'error');
+      setSttStatus(`Live transcript unavailable: ${why}.${recNote} You can change the engine in Settings → Live transcription engine.`, 'error');
       toast(`Live transcription unavailable: ${why}.${recNote}`, { error: true, ms: 8000 });
       if (!S.recorder && !S.micActive) renderMicState(false);
     }
@@ -835,7 +864,7 @@ function stopMic() {
 function renderMicState(on) {
   $('#micBtn').classList.toggle('on', on);
   $('#micBtn2').classList.toggle('on', on);
-  $('#micBtn2').textContent = on ? '⏹ Stop' : '🎙️ Record + transcribe';
+  $('#micBtn2').textContent = on ? 'Stop' : 'Record and transcribe';
 }
 
 function appendTranscriptLine(t) {
@@ -848,7 +877,7 @@ function appendTranscriptLine(t) {
       if (!playWall(t.start ? t.start - 1500 : t.at - 6000)) toast('No recording covers this moment.');
       return;
     }
-    editor.insertBlock(`> 🎙️ [${t.clock}] ${t.text}`);
+    editor.insertBlock(`> [${t.clock}] ${t.text}`);
     toast('Added to notes');
   };
   box.appendChild(line);
@@ -856,14 +885,14 @@ function appendTranscriptLine(t) {
 }
 function renderTranscript() {
   $('#transcript').innerHTML = '';
-  $('#speechHint').textContent = `Press 🎙️ to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a line to add it to your notes, or its time to replay the audio from there.`;
+  $('#speechHint').textContent = `Press Record to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a line to add it to your notes, or its time to replay the audio from there.`;
   (S.note?.transcript || []).forEach(appendTranscriptLine);
   if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
 }
 
 // ---------- Ask (chat) ----------
 
-const editor = createEditor(els.editor, { getSettings, getTimestamp, onChange: onEdit });
+const editor = els.editor;
 
 function renderChat() {
   const thread = S.note?.chat || [];
@@ -890,12 +919,12 @@ function messageEl(m) {
   if (m.role === 'user') {
     return h(`<div class="msg user">${m.selection ? `<span class="sel">“${esc(m.selection.slice(0, 140))}”</span>` : ''}${esc(m.display)}</div>`);
   }
-  if (m.role === 'error') return h(`<div class="msg error">⚠️ ${esc(m.display)}</div>`);
+  if (m.role === 'error') return h(`<div class="msg error">${esc(m.display)}</div>`);
   const el = h(`<div class="msg assistant"><div class="md body"></div><div class="actions">
-      <button data-a="insert" title="Insert into notes at the cursor">↳ Insert in notes</button>
+      <button data-a="insert" title="Insert into notes at the cursor">Insert in notes</button>
       <button data-a="copy">Copy</button>
-      <button data-a="card" title="Turn into a flashcard">🃏 Card</button>
-      <button data-a="deeper" title="Ask again in depth">🔍 Go deeper</button>
+      <button data-a="card" title="Turn into a flashcard">Flashcard</button>
+      <button data-a="deeper" title="Ask again in depth">Go deeper</button>
     </div></div>`);
   $('.body', el).innerHTML = renderMarkdown(m.display, { cites: m.cites });
   bindCites(el, m.cites);
@@ -906,7 +935,7 @@ function messageEl(m) {
     const q = thread[thread.indexOf(m) - 1]?.display || '';
     const plain = plainWithCites(m.display, m.cites);
     if (a === 'insert') {
-      editor.insertBlock(`> 💡 **${q.replace(/\n/g, ' ')}**\n` + plain.split('\n').map((l) => `> ${l}`).join('\n'));
+      editor.insertBlock(`> **${q.replace(/\n/g, ' ')}**\n` + plain.split('\n').map((l) => `> ${l}`).join('\n'));
       toast('Inserted into notes');
     } else if (a === 'copy') {
       navigator.clipboard.writeText(plain).then(() => toast('Copied'));
@@ -935,7 +964,7 @@ function showCite(c, anchor) {
   const host = els.modal.open ? els.modal : document.body;
   if (pop.parentElement !== host) host.appendChild(pop);
   if (c.web) {
-    pop.innerHTML = `<div class="src">🌐 ${esc(c.name || 'Web page')}</div><div class="where">${esc(c.where || '')} · from the web, not your course material</div>
+    pop.innerHTML = `<div class="src">${icon('globe', 14)} ${esc(c.name || 'Web page')}</div><div class="where">${esc(c.where || '')} · from the web, not your course material</div>
       ${c.quote ? `<blockquote>${esc(c.quote.slice(0, 900))}</blockquote>` : ''}<div class="row"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Open page ↗</a></div>`;
     pop.hidden = false;
     const r = anchor.getBoundingClientRect();
@@ -946,7 +975,7 @@ function showCite(c, anchor) {
   }
   const src = S.sources.find((s) => s.id === c.sourceId);
   const quote = (c.quote || '').replace(/^\[[^\]\n]+\]\n/, '').trim();
-  pop.innerHTML = `<div class="src">📄 ${esc(c.name || 'Source')}</div>
+  pop.innerHTML = `<div class="src">${esc(c.name || 'Source')}</div>
     <div class="where">${esc(c.where || '')}</div>
     ${quote ? `<blockquote>${esc(quote.slice(0, 900))}${quote.length > 900 ? '…' : ''}</blockquote>` : ''}
     <div class="row">${src ? '<button data-open>Open source</button>' : '<span class="muted">Source no longer in this course.</span>'}
@@ -985,7 +1014,7 @@ function setStyle(style) {
 
 function setBusy(busy) {
   S.busy = busy;
-  els.askSend.textContent = busy ? '■' : '➤';
+  els.askSend.innerHTML = icon(busy ? 'stop' : 'send', busy ? 13 : 17);
   els.askSend.title = busy ? 'Stop' : 'Send';
   els.askSend.classList.toggle('stop', busy);
 }
@@ -1055,15 +1084,14 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
 }
 
 function focusAsk() {
-  const ta = els.editor;
-  if (document.activeElement === ta && ta.selectionEnd > ta.selectionStart) setAskSelection(editor.selection());
+  if (els.editor.hasFocus && els.editor.selectedText()) setAskSelection(els.editor.selectedText());
   switchTab('ask');
   els.askInput.focus();
 }
 
 function explainHere() {
-  const sel = document.activeElement === els.editor || els.editor.selectionEnd > els.editor.selectionStart ? editor.selection() : '';
-  const target = sel || editor.currentLine().replace(/^\s*([-*+]|\d+[.)])\s+/, '').replace(/^\[[\d:]+\]\s*/, '');
+  const sel = els.editor.selectedText();
+  const target = sel || els.editor.currentLine().replace(/^\[[\d:]+\]\s*/, '');
   if (!target.trim()) return toast('Put the cursor on a line (or select text) to explain it.');
   sendQuestion(QUICK.explain(target.trim()), { selection: '' });
   els.editor.focus();
@@ -1072,20 +1100,20 @@ function explainHere() {
 // ---------- Review tools ----------
 
 const TOOL_META = {
-  catchup: { icon: '⏪', desc: 'What was said in the last few minutes (needs the transcript)' },
-  summary: { icon: '📝', desc: 'A clean study summary of the lecture' },
-  gaps: { icon: '🕳️', desc: "Important points you didn't write down" },
-  confusions: { icon: '❓', desc: 'Answers to every line you marked ❓' },
-  quiz: { icon: '🧪', desc: 'Six practice questions, answers hidden' },
-  cleanup: { icon: '🧹', desc: 'Reorganize your notes (you choose whether to replace)' },
+  catchup: { icon: 'rewind', desc: 'What was said in the last few minutes (needs the transcript)' },
+  summary: { icon: 'file', desc: 'A clean study summary of the lecture' },
+  gaps: { icon: 'search', desc: "Important points you didn't write down" },
+  confusions: { icon: 'question', desc: 'Answers to every line you marked as confusing' },
+  quiz: { icon: 'check', desc: 'Six practice questions, answers hidden' },
+  cleanup: { icon: 'sparkles', desc: 'Reorganize your notes (you choose whether to replace)' },
 };
 
 function renderReview() {
   const grid = $('#toolGrid');
   grid.innerHTML = '';
   for (const [key, t] of Object.entries(TOOLS)) {
-    const m = TOOL_META[key] || { icon: '🧠', desc: '' };
-    const b = h(`<button data-tool="${key}" class="tool-card ${S.note?.reviews?.[key] ? 'done' : ''}" title="${esc(m.desc)}"><span class="tc-t">${m.icon} ${esc(t.label)}</span><span class="tc-d">${esc(m.desc)}</span></button>`);
+    const m = TOOL_META[key] || { icon: 'brain', desc: '' };
+    const b = h(`<button data-tool="${key}" class="tool-card ${S.note?.reviews?.[key] ? 'done' : ''}" title="${esc(m.desc)}"><span class="tc-t">${icon(m.icon, 15)} ${esc(t.label)}</span><span class="tc-d">${esc(m.desc)}</span></button>`);
     b.onclick = () => runReview(key);
     grid.appendChild(b);
   }
@@ -1105,9 +1133,9 @@ function resultEl(key, r, liveEl) {
     $('.body', el).innerHTML = renderMarkdown(r.text, { cites: r.cites });
     bindCites(el, r.cites);
     const actions = $('.actions', el);
-    actions.innerHTML = `<button data-a="insert">↳ Insert in notes</button><button data-a="copy">Copy</button>${
+    actions.innerHTML = `<button data-a="insert">Insert in notes</button><button data-a="copy">Copy</button>${
       key === 'cleanup' ? '<button data-a="replace" class="primary">Replace my notes with this</button>' : '<button data-a="newnote">Save as new note</button>'
-    }<button data-a="again">↻ Run again</button><button data-a="del" class="icon-btn" title="Remove">🗑️</button>`;
+    }<button data-a="again">Run again</button><button data-a="del" class="icon-btn" title="Remove">${icon('trash')}</button>`;
     actions.onclick = async (e) => {
       const a = e.target.closest('button')?.dataset.a;
       const plain = plainWithCites(r.text, r.cites);
@@ -1144,7 +1172,7 @@ async function runReview(key) {
   if (S.busy) return toast('The assistant is busy; wait for it to finish or stop it.');
   const note = S.note;
   if (key === 'catchup' && !note.transcript.length) {
-    return toast('Catch-up needs the live transcript. Start it with 🎙️ (Chrome/Edge).', { error: true, ms: 4500 });
+    return toast('Catch-up needs the live transcript. Press Record to start it.', { error: true, ms: 4500 });
   }
   if (key !== 'catchup' && !els.editor.value.trim() && !note.transcript.length && !hasInk(note.ink)) return toast('Write some notes first.');
   await saveNow();
@@ -1202,15 +1230,15 @@ function renderSources() {
   const total = S.sources.reduce((a, s) => a + sourceChars(s), 0);
   const mode = contextMode(S.sources);
   $('#ctxMode').textContent = S.sources.length
-    ? `📚 ${S.sources.length} sources · ${mode === 'full' ? 'all sent to the assistant' : 'smart search'}`
-    : '📚 no sources yet';
+    ? `${S.sources.length} sources · ${mode === 'full' ? 'all sent to the assistant' : 'smart search'}`
+    : 'No sources yet';
   const folders = S.course.driveFolders || [];
   const focus = new Set(S.note?.focusIds || []);
   const sorted = [...S.sources].sort((a, b) => Number(focus.has(b.id)) - Number(focus.has(a.id)) || (a.path || '').localeCompare(b.path || '') || a.name.localeCompare(b.name));
   v.innerHTML = `
     <div class="box">
       <h4>Google Drive folders <button class="link" id="addFolderBtn">＋ Link folder</button></h4>
-      ${folders.length ? folders.map((f) => `<div class="row"><span>📁 ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder(s) where you keep this course\'s slides, readings and e-class files. Sub-folders are included.</p>'}
+      ${folders.length ? folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder(s) where you keep this course\'s slides, readings and e-class files. Sub-folders are included.</p>'}
       ${folders.length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
     </div>
     <div class="box">
@@ -1220,17 +1248,17 @@ function renderSources() {
     </div>
     <div class="box">
       <h4>${S.sources.length} sources · ${kChars(total)} characters</h4>
-      <p class="hint">⭐ Star the material for <b>this lecture</b> (today's slides, the reading). Starred sources are prioritized in answers and used for "What did I miss?". ${mode === 'retrieval' ? 'Your course is large, so the assistant searches for the most relevant passages for each question.' : 'Your course is small enough that the assistant reads every source for each question (cached, so it stays fast and cheap).'}</p>
+      <p class="hint">Star the material for <b>this lecture</b> (today's slides, the reading). Starred sources are prioritized in answers and used for "What did I miss?". ${mode === 'retrieval' ? 'Your course is large, so the assistant searches for the most relevant passages for each question.' : 'Your course is small enough that the assistant reads every source for each question (cached, so it stays fast and cheap).'}</p>
       <input type="search" id="srcFilter" placeholder="Filter sources…" />
       <div class="src-list" id="srcList">
         ${sorted
           .map(
             (s) => `<div class="src-item" data-id="${s.id}">
-          <button class="star ${focus.has(s.id) ? 'on' : ''}" data-star="${s.id}" title="Material for this lecture">⭐</button>
+          <button class="star ${focus.has(s.id) ? 'on' : ''}" data-star="${s.id}" title="Material for this lecture">${icon('star', 15)}</button>
           <span class="name" data-view="${s.id}" title="${esc((s.path || '') + s.name)}">${s.path ? `<span class="path">${esc(s.path)}</span>` : ''}${esc(s.name)}</span>
-          ${s.error ? `<span class="warn" title="${esc(s.error)}">⚠️</span>` : ''}
+          ${s.error ? `<span class="warn" title="${esc(s.error)}">${icon('warn', 14)}</span>` : ''}
           <span class="size">${s.sections?.length ? kChars(sourceChars(s)) : 'no text'}</span>
-          <button class="icon-btn" data-del="${s.id}" title="Remove">✕</button>
+          <button class="icon-btn" data-del="${s.id}" title="Remove">${icon('x', 14)}</button>
         </div>`,
           )
           .join('')}
@@ -1348,7 +1376,7 @@ function viewSource(src, highlight = '') {
   if (!src) return;
   els.citePop.hidden = true;
   openModal(
-    `<h2><span>📄 ${esc(src.name)}</span><button class="icon-btn" data-close>✕</button></h2>
+    `<h2><span>${esc(src.name)}</span><button class="icon-btn" data-close>${icon('x')}</button></h2>
      ${src.link ? `<a href="${esc(src.link)}" target="_blank" rel="noopener">Open original in Google Drive ↗</a>` : ''}
      <div class="source-view">${(src.sections || [])
        .map((s) => `${s.label ? `<span class="sec-label">${esc(s.label)}</span>` : ''}${esc(s.text)}`)
@@ -1462,7 +1490,7 @@ async function folderPicker() {
     return toast(e.message, { error: true, ms: 7000 });
   }
   const crumbs = [{ id: 'root', name: 'My Drive' }];
-  openModal(`<h2>Link a Google Drive folder <button class="icon-btn" data-close>✕</button></h2>
+  openModal(`<h2>Link a Google Drive folder <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <div class="row"><input type="search" id="folderSearch" placeholder="Search folders by name, or paste a folder link" style="flex:1" /><button id="folderGo">Search</button></div>
     <div class="row"><button class="link" data-root="root">My Drive</button> · <button class="link" data-root="shared">Shared with me</button></div>
     <div class="crumbs" id="crumbs"></div>
@@ -1472,7 +1500,7 @@ async function folderPicker() {
   const show = async (folders) => {
     list.innerHTML = folders.length ? '' : '<div class="muted">No folders here.</div>';
     for (const f of folders) {
-      const row = h(`<div>📁 <span>${esc(f.name)}</span><button class="open link">Link</button></div>`);
+      const row = h(`<div>${icon('folder', 15)} <span>${esc(f.name)}</span><button class="open link">Link</button></div>`);
       row.onclick = (e) => {
         if (e.target.closest('.open')) return linkFolder(f);
         crumbs.push({ id: f.id, name: f.name });
@@ -1596,7 +1624,7 @@ els.modal.addEventListener('click', (e) => {
 function settingsDialog() {
   const s = getSettings();
   openModal(`
-    <h2>Settings <button class="icon-btn" data-close>✕</button></h2>
+    <h2>Settings <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <form class="form" id="settingsForm">
       <fieldset><legend>Assistant (Claude)</legend>
         <label>Anthropic API key <small>Stored only in this browser. Get one at console.anthropic.com.</small>
@@ -1608,12 +1636,12 @@ function settingsDialog() {
           <input type="number" name="transcriptMinutes" min="1" max="120" value="${s.transcriptMinutes}" /></label>
         <label>Default mode for new courses <small>Closed = course material only · Open = plus general knowledge. Each course can override this.</small>
           <select name="aiMode">${Object.entries(AI_MODES).map(([k, m]) => `<option value="${k}" ${s.aiMode === k ? 'selected' : ''}>${m.label} – ${m.hint}</option>`).join('')}</select></label>
-        <label class="check"><input type="checkbox" name="webSearch" ${s.webSearch ? 'checked' : ''} /> In Open mode, let the assistant search the web (cited with 🌐; small extra cost per search)</label>
+        <label class="check"><input type="checkbox" name="webSearch" ${s.webSearch ? 'checked' : ''} /> In Open mode, let the assistant search the web (web sources are cited and linked; small extra cost per search)</label>
       </fieldset>
       <fieldset><legend>Lecture capture</legend>
-        <label class="check"><input type="checkbox" name="recordWithClass" ${s.recordWithClass ? 'checked' : ''} /> ⏺ Record class also starts the recording and live transcript (off = timer only, with a separate 🎙️ button)</label>
-        <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when I press 🎙️ (saved on this device, replay from any timestamp)</label>
-        <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> ✨ AI live notes: write formatted notes from the transcript as the lecture happens</label>
+        <label class="check"><input type="checkbox" name="recordWithClass" ${s.recordWithClass ? 'checked' : ''} /> Record also starts the recording and live transcript (off = timer only, with a separate microphone button)</label>
+        <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when recording starts (saved on this device, replay from any timestamp)</label>
+        <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> AI notes: write formatted notes from the transcript as the lecture happens</label>
         <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
           <input type="number" name="aiNotesEvery" min="20" max="600" step="5" value="${s.aiNotesEvery}" /></label>
         <label>Live transcription engine <small>Auto uses Chrome/Edge's built-in speech service where it works and the on-device engine everywhere else (Safari, Firefox, Brave, Arc, iPad…), switching automatically if the built-in one fails.</small>
@@ -1624,7 +1652,7 @@ function settingsDialog() {
           </select></label>
         <label>On-device model <small>Downloaded once, then works offline. Bigger = more accurate but slower.</small>
           <select name="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<option value="${k}" ${(s.sttModel || 'base') === k ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
-        <label>Live AI summary every <small>minutes while 🎙️ is on (0 = only when I press Summarize now)</small>
+        <label>Live AI summary every <small>minutes while recording (0 = only when I press Summarize now)</small>
           <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" /></label>
         <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
       </fieldset>
@@ -1648,7 +1676,7 @@ function settingsDialog() {
       </fieldset>
       <fieldset><legend>Your data</legend>
         <p class="hint">Everything is stored in this browser. Export a backup regularly, or save notes to Google Drive.</p>
-        <div class="row"><button type="button" id="exportBtn">⬇️ Export backup</button><label class="drop-zone" style="padding:6px 12px">⬆️ Import backup<input type="file" id="importInput" accept=".json" hidden /></label></div>
+        <div class="row"><button type="button" id="exportBtn">Export backup</button><label class="drop-zone" style="padding:6px 12px">Import backup<input type="file" id="importInput" accept=".json" hidden /></label></div>
       </fieldset>
       <div class="modal-foot"><button type="button" data-close>Cancel</button><button class="primary">Save settings</button></div>
     </form>`);
@@ -1777,7 +1805,7 @@ async function addCards(list) {
 }
 
 function cardEditor(list, { title = 'New flashcards' } = {}) {
-  openModal(`<h2>${esc(title)} <button class="icon-btn" data-close>✕</button></h2>
+  openModal(`<h2>${esc(title)} <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <p class="hint">Edit anything before adding. Untick cards you don't want. Markdown and $math$ work.</p>
     <div class="fc-list" id="fcNew">${list
       .map(
@@ -1829,7 +1857,7 @@ function extractDefCards() {
 function flashcardsDialog() {
   const due = S.cards.filter((c) => c.due <= Date.now()).sort((a, b) => a.due - b.due);
   openModal(
-    `<h2>🃏 Flashcards · ${esc(S.course.name)} <button class="icon-btn" data-close>✕</button></h2>
+    `<h2>Flashcards · ${esc(S.course.name)} <button class="icon-btn" data-close>${icon('x')}</button></h2>
      <div class="row"><b>${due.length}</b> due · ${S.cards.length} total
        <span class="grow"></span>
        <button class="primary" id="fcStart" ${due.length ? '' : 'disabled'}>Review ${due.length ? due.length : ''} due</button>
@@ -1849,7 +1877,7 @@ function flashcardsDialog() {
              (c) => `<div class="fc-row" data-id="${c.id}"><span class="muted" style="font-size:11px">${c.due <= Date.now() ? 'due' : 'in ' + Math.max(1, Math.round((c.due - Date.now()) / DAY)) + 'd'}</span><div class="md">${renderMarkdown(c.front)}</div><div class="md">${renderMarkdown(c.back)}</div><button class="icon-btn" data-del="${c.id}">🗑️</button></div>`,
            )
            .join('')}</div>`
-      : '<p class="hint">No cards yet. In the 🧠 Review tab, make cards from a lecture, or write lines like <code>term :: definition</code> in your notes.</p>';
+      : '<p class="hint">No cards yet. In the Review tab, make cards from a lecture, or write lines like <code>term :: definition</code> in your notes.</p>';
     $('#fcFilter')?.addEventListener('input', (e) => {
       const q = e.target.value.toLowerCase();
       $$('.fc-row', body).forEach((r) => (r.hidden = q && !r.textContent.toLowerCase().includes(q)));
@@ -1879,7 +1907,7 @@ function reviewSession(queue, { cram = false } = {}) {
   const show = () => {
     if (!els.modal.open || !body.isConnected || !$('#fcBody')) return; // dialog was closed mid-review
     if (i >= queue.length) {
-      body.innerHTML = `<div class="fc-stage"><h3>🎉 Done! ${reviewed} card${reviewed === 1 ? '' : 's'} reviewed.</h3><button data-close class="primary">Close</button></div>`;
+      body.innerHTML = `<div class="fc-stage"><h3>Done. ${reviewed} card${reviewed === 1 ? '' : 's'} reviewed.</h3><button data-close class="primary">Close</button></div>`;
       $('[data-close]', body).onclick = closeModal;
       renderDue();
       return;
@@ -1924,7 +1952,7 @@ function reviewSession(queue, { cram = false } = {}) {
 
 function historyDialog() {
   const hist = [...(S.note.history || [])].reverse();
-  openModal(`<h2>Earlier versions <button class="icon-btn" data-close>✕</button></h2>
+  openModal(`<h2>Earlier versions <button class="icon-btn" data-close>${icon('x')}</button></h2>
     ${hist.length ? '' : '<p class="hint">No earlier versions yet. A snapshot is kept every 10 minutes while you write, and before notes are replaced.</p>'}
     <div class="fc-list">${hist
       .map((v, i) => `<div class="row" style="border-bottom:1px solid var(--border);padding:6px 0"><span>${new Date(v.at).toLocaleString()}</span><span class="muted">${(v.content.match(/\S+/g) || []).length} words</span><span class="grow"></span><button data-i="${i}">Restore</button></div>`)
@@ -1933,8 +1961,9 @@ function historyDialog() {
     (b) =>
       (b.onclick = async () => {
         const v = hist[Number(b.dataset.i)];
-        S.note.history.push({ at: Date.now(), content: els.editor.value });
-        els.editor.value = v.content;
+        S.note.history.push({ at: Date.now(), content: els.editor.value, html: els.editor.html });
+        if (v.html) els.editor.load({ html: v.html });
+        else els.editor.value = v.content;
         onEdit();
         await saveNow();
         closeModal();
@@ -1976,23 +2005,23 @@ function shortcutsDialog() {
     ['Alt 1–5', 'Switch panel tab: Ask, Live, Audio, Review, Sources'],
     ['Ctrl S', 'Save now (and to Drive if linked)'],
   ];
-  openModal(`<h2>Keyboard shortcuts <button class="icon-btn" data-close>✕</button></h2>
+  openModal(`<h2>Keyboard shortcuts <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <p class="hint">On a Mac, use ⌘ for Ctrl and ⌥ for Alt.</p>
     <div class="shortcuts">${rows.map(([k, d]) => `<span>${k.split(' · ').map((x) => x.split(' ').map((y) => `<kbd>${esc(y)}</kbd>`).join(' ')).join(' · ')}</span><span>${esc(d)}</span>`).join('')}</div>`);
 }
 
 function welcome() {
   $('.course-row').hidden = true;
-  openModal(`<h2>Welcome to Class Notes 📓</h2>
-    <p>Take notes in class while an assistant that knows your course material answers your questions, catches you up, and turns your notes into study material.</p>
-    <ol>
-      <li><b>Create a course</b> (next step).</li>
-      <li><b>Add sources</b>: link the Google Drive folder with your slides and readings, or drop files in.</li>
-      <li><b>Add your Anthropic API key</b> in ⚙️ Settings.</li>
-      <li>In class: <b>▶ Start class</b>, press 🎙️ to record + transcribe, and type (or switch to <b>✏️ Draw</b> to handwrite). The <b>✨ Live</b> tab summarizes as you go; <kbd>Ctrl K</kbd> asks anything.</li>
-      <li>Choose <b>📕 Closed</b> (answers only from your course material) or <b>🌐 Open</b> (plus general knowledge) in the Ask panel.</li>
-      <li>Before exams: <b>🎓 Study hub</b> for study guides, practice tests, a study plan and teach-it-back checks.</li>
-    </ol>
+  openModal(`<div class="welcome">
+    <div class="welcome-mark">${icon('notebook', 30)}</div>
+    <h2 style="justify-content:center">Welcome to Class Notes</h2>
+    <p class="muted" style="text-align:center;margin:0">Notes, recordings and an assistant that knows your course, in one place.</p>
+    <ol class="welcome-steps">
+      <li><b>Create a course</b> and add its material from Google Drive or files.</li>
+      <li><b>Press Record</b> in class. The lecture is recorded, transcribed and summarized as you go.</li>
+      <li><b>Write</b> with full formatting, or switch to <b>Draw</b> to handwrite.</li>
+      <li><b>Study</b> with flashcards, practice tests and a study plan before exams.</li>
+    </ol></div>
     <div class="modal-foot"><button class="primary" id="welcomeGo">Create my first course</button></div>`);
   $('#welcomeGo').onclick = () => courseDialog();
 }
@@ -2004,7 +2033,7 @@ function setupSteps() {
   return [
     { done: !!s.anthropicKey, label: 'Add your Anthropic API key', run: settingsDialog },
     { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material (Drive or files)', run: () => switchTab('sources') },
-    { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class (⏺ Record class)', run: () => toast('Press ⏺ Record class at the top when the lecture starts.', { ms: 5000 }) },
+    { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class', run: () => toast('Press Record at the top when the lecture starts.', { ms: 5000 }) },
     { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something (Ctrl+K)', run: focusAsk },
     { done: S.cards.length > 0, label: 'Make your first flashcards', run: () => switchTab('review') },
   ];
@@ -2016,9 +2045,9 @@ function renderSetup() {
   const done = steps.filter((x) => x.done).length;
   if (!S.course || getSettings().setupDismissed || done === steps.length) return (card.hidden = true);
   card.hidden = false;
-  card.innerHTML = `<div class="sc-head">Getting started <span class="muted" style="font-weight:400;margin-left:6px">${done}/${steps.length}</span><span class="grow"></span><button class="icon-btn" data-dismiss title="Hide this checklist">✕</button></div>
+  card.innerHTML = `<div class="sc-head">Getting started <span class="muted" style="font-weight:400;margin-left:6px">${done}/${steps.length}</span><span class="grow"></span><button class="icon-btn" data-dismiss title="Hide this checklist">${icon('x', 14)}</button></div>
     <div class="sc-bar"><div style="width:${(done / steps.length) * 100}%"></div></div>
-    ${steps.map((x, i) => `<button class="step ${x.done ? 'done' : ''}" data-i="${i}"><span class="dot">${x.done ? '✅' : '○'}</span>${esc(x.label)}</button>`).join('')}`;
+    ${steps.map((x, i) => `<button class="step ${x.done ? 'done' : ''}" data-i="${i}"><span class="dot">${x.done ? icon('check', 10) : ''}</span>${esc(x.label)}</button>`).join('')}`;
   card.onclick = (e) => {
     if (e.target.closest('[data-dismiss]')) {
       setSettings({ setupDismissed: true });
@@ -2033,7 +2062,7 @@ function renderSetup() {
 
 const TEMPLATES = {
   blank: { label: 'Blank', text: '' },
-  cornell: { label: 'Cornell notes', text: '## ❓ Cues & questions\n- \n\n## 📝 Notes\n- \n\n## 🧾 Summary (after class, in 3 sentences)\n' },
+  cornell: { label: 'Cornell notes', text: '## Cues and questions\n- \n\n## Notes\n- \n\n## Summary (after class, in 3 sentences)\n' },
   outline: { label: 'Outline', text: '## Topic 1\n- \n\n## Topic 2\n- \n\n## Key terms\n- term :: definition\n\n## To review\n- [ ] \n' },
   lab: { label: 'Lab / practical', text: '## Aim\n\n## Method\n1. \n\n## Observations\n- \n\n## Results\n\n## Conclusion\n' },
   problems: { label: 'Problem class / math', text: '## Problem 1\n**Given:** \n**Find:** \n**Solution:**\n$$\n\n$$\n**Takeaway:** \n' },
@@ -2054,8 +2083,8 @@ async function setAiMode(mode) {
 function renderMode() {
   const m = aiMode();
   $$('#modeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
-  $('#askHint').textContent = m === 'closed' ? '📕 Closed: course material only' : `🌐 Open: course material + general knowledge${getSettings().webSearch ? ' + web' : ''}`;
-  els.askInput.placeholder = m === 'closed' ? 'Ask about your course material…  (Enter to send, Esc back to notes)' : 'Ask about the course…  (Enter to send, Esc back to notes)';
+  $('#askHint').textContent = m === 'closed' ? 'Closed: course material only' : `Open: course material + general knowledge${getSettings().webSearch ? ' + web' : ''}`;
+  els.askInput.placeholder = m === 'closed' ? 'Ask about your course material…' : 'Ask about the course…';
 }
 
 // ---------- Freehand drawing ----------
@@ -2115,7 +2144,7 @@ async function addInkImage(file) {
     ink.selected = await ink.addImage(await fileToDataUrl(file));
     ink.drawLive();
     $('#inkDelImg').hidden = false;
-    toast('Image added. Drag to move, drag the corner to resize, then pick ✒️ to annotate.');
+    toast('Image added. Drag to move, drag the corner to resize, then pick the pen to annotate.');
   } catch (e) {
     toast(e.message, { error: true });
   }
@@ -2125,7 +2154,7 @@ async function inkToText() {
   const img = await sketchImage();
   if (!img) return toast('Nothing drawn on this page yet.');
   openModal(
-    `<h2>✨ Handwriting → typed notes <button class="icon-btn" data-close>✕</button></h2>
+    `<h2>Handwriting to text <button class="icon-btn" data-close>${icon('x')}</button></h2>
      <div class="md" id="htOut"><p class="muted">Reading your handwriting…</p></div>
      <div class="modal-foot"><button data-close>Close</button><button class="primary" id="htInsert" disabled>↳ Add to my typed notes</button></div>`,
     { wide: true },
@@ -2139,8 +2168,7 @@ async function inkToText() {
     btn.onclick = () => {
       closeModal();
       setView('edit');
-      els.editor.setSelectionRange(els.editor.value.length, els.editor.value.length);
-      editor.insertBlock(`## ✏️ From my handwritten page\n${r.text.trim()}`);
+      els.editor.appendBlock(`## From my handwritten page\n${r.text.trim()}`);
       toast('Added to your typed notes');
     };
   } catch (e) {
@@ -2309,7 +2337,7 @@ function renderRecordings() {
   $('#recTotal').textContent = S.audio.length > 1 ? `${S.audio.length} recordings · ${fmtClock(total)} total` : `${fmtClock(total)}`;
   $('#recList').innerHTML = S.audio
     .map(
-      (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}" title="Each time you start 🎙️ (or resume the class) a new recording begins. Playback continues into the next one automatically.">▶ ${new Date(a.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</button><span class="muted">${fmtClock(a.duration || 0)} long · class time ${fmtClock(a.startElapsed || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
+      (a, i) => `<div class="row rec-item ${S.playerSeg?.id === a.id ? 'active' : ''}"><button class="link" data-play="${i}" title="Each time you start recording (or resume the class) a new recording begins. Playback continues into the next one automatically.">▶ ${new Date(a.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</button><span class="muted">${fmtClock(a.duration || 0)} long · class time ${fmtClock(a.startElapsed || 0)}</span><span class="grow"></span><button class="icon-btn" data-delrec="${i}" title="Delete this recording">🗑️</button></div>`,
     )
     .join('');
 }
@@ -2393,9 +2421,8 @@ function linkTimestamps(root) {
 }
 
 function playCurrentLine() {
-  if (!S.audio.length) return toast('No recording for this lecture yet. Press 🎙️ in class to record.');
-  const v = els.editor.value;
-  const before = v.slice(0, v.indexOf('\n', els.editor.selectionStart) === -1 ? v.length : v.indexOf('\n', els.editor.selectionStart));
+  if (!S.audio.length) return toast('No recording for this lecture yet. Press Record in class.');
+  const before = `${els.editor.textBeforeCursor()} ${els.editor.currentLine()}`;
   const all = [...before.matchAll(TS_RE)];
   TS_RE.lastIndex = 0;
   const m = all[all.length - 1];
@@ -2456,7 +2483,7 @@ function wireRecordings() {
 /** The lecture's notes for export: my notes, then the AI live notes. */
 function fullMarkdown(n) {
   const mine = n.content || '';
-  return n.aiNotes?.trim() ? `${mine.trimEnd()}\n\n---\n\n## ✨ AI live notes\n\n${n.aiNotes.trim()}\n` : mine;
+  return n.aiNotes?.trim() ? `${mine.trimEnd()}\n\n---\n\n## AI notes\n\n${n.aiNotes.trim()}\n` : mine;
 }
 
 const wordCount = (lines) => lines.reduce((a, t) => a + (t.text.match(/\S+/g) || []).length, 0);
@@ -2482,8 +2509,8 @@ function renderAiNotes() {
     read.innerHTML = n.aiNotes?.trim()
       ? renderMarkdown(n.aiNotes)
       : `<div class="ai-placeholder"><p><b>The AI writes your lecture notes here as the class happens.</b></p>
-         <p>Press 🎙️ to record and transcribe. About every ${s.aiNotesEvery} seconds, the newest part of the lecture is turned into formatted notes: headings per topic, bullets, <b>key terms</b>, definitions (they become flashcards), formulas and ⭐ important points.</p>
-         <p>Edit anything with <b>✎ Edit</b>. The AI only ever adds to the end, so your changes are kept, and it follows your edits when it continues.</p></div>`;
+         <p>Press Record to record and transcribe. About every ${s.aiNotesEvery} seconds, the newest part of the lecture is turned into formatted notes: headings per topic, bullets, <b>key terms</b>, definitions (they become flashcards), formulas and ⭐ important points.</p>
+         <p>Edit anything with <b>Edit</b>. The AI only ever adds to the end, so your changes are kept, and it follows your edits when it continues.</p></div>`;
     if (S.audio.length) linkTimestamps(read);
   } else if (edit.value !== (n.aiNotes || '')) {
     edit.value = n.aiNotes || '';
@@ -2506,8 +2533,8 @@ function renderAiStatus() {
   const el = $('#aiStatus');
   if (!n || !el) return;
   el.classList.toggle('busy', !!S.aiBusy);
-  if (S.aiBusy && S.aiNote === n) return (el.textContent = '✍️ Writing…');
-  if (S.aiError) return (el.textContent = `⚠️ ${S.aiError}`);
+  if (S.aiBusy && S.aiNote === n) return (el.textContent = 'Writing…');
+  if (S.aiError) return (el.textContent = S.aiError);
   const s = getSettings();
   const fresh = n.transcript.filter((t) => t.at > (n.aiNotesUntil || 0));
   if (!S.transcriber) {
@@ -2516,20 +2543,20 @@ function renderAiStatus() {
   }
   if (!s.aiNotesAuto) return (el.textContent = 'Auto is off · ⟳ to update');
   const wait = Math.max(0, Math.ceil(((S.aiLastRun || S.aiMicAt || Date.now()) + s.aiNotesEvery * 1000 - Date.now()) / 1000));
-  el.textContent = `🎙️ Listening · ${wordCount(fresh)} new words${wait ? ` · next update in ${wait}s` : ''}`;
+  el.textContent = `Listening · ${wordCount(fresh)} new words${wait ? ` · next update in ${wait}s` : ''}`;
 }
 
 /** Turn the newest transcript lines into notes and append them. */
 async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite = false } = {}) {
   if (!note || S.aiBusy) return manual && S.aiBusy && toast('The AI is already writing…');
   if (!getSettings().anthropicKey) {
-    if (manual) toast('Add your Anthropic API key in ⚙️ Settings first.', { error: true });
+    if (manual) toast('Add your Anthropic API key in Settings first.', { error: true });
     return;
   }
   const since = rewrite ? 0 : note.aiNotesUntil || 0;
   let fresh = note.transcript.filter((t) => t.at > since);
   if (!fresh.length || wordCount(fresh) < minWords) {
-    if (manual) toast(note.transcript.length ? 'Nothing new in the transcript since the last update.' : 'No transcript yet: press 🎙️ to record and transcribe the lecture.');
+    if (manual) toast(note.transcript.length ? 'Nothing new in the transcript since the last update.' : 'No transcript yet: press Record to record and transcribe the lecture.');
     return;
   }
   // Very long backlogs (e.g. rewrite) are done in chunks so each part gets proper attention.
@@ -2669,8 +2696,7 @@ function wireAiNotes() {
     if (!a || !n) return;
     if (a === 'copy') {
       if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
-      els.editor.setSelectionRange(els.editor.value.length, els.editor.value.length);
-      editor.insertBlock(`## ✨ AI live notes\n${n.aiNotes.trim()}`);
+      els.editor.appendBlock(`## AI notes\n${n.aiNotes.trim()}`);
       toast('Copied into your notes (end of the page)');
     } else if (a === 'replace') {
       if (!n.aiNotes?.trim()) return toast('No AI notes yet.');
@@ -2683,12 +2709,12 @@ function wireAiNotes() {
     } else if (a === 'redo') {
       if (!n.transcript.length) return toast('No transcript to rewrite from.');
       if (n.aiNotes?.trim() && !confirm('Rewrite the AI notes from the whole transcript? Your edits to the AI notes will be replaced (the current version is copied into ⋯ → Restore earlier version of your notes).')) return;
-      if (n.aiNotes?.trim()) n.history.push({ at: Date.now(), content: `## ✨ AI live notes (before rewrite)\n${n.aiNotes}` });
+      if (n.aiNotes?.trim()) n.history.push({ at: Date.now(), content: `## AI notes (before rewrite)\n${n.aiNotes}` });
       runAiNotes({ note: n, manual: true, rewrite: true });
     } else if (a === 'clear') {
       if (!n.aiNotes?.trim()) return;
       if (!confirm('Clear the AI notes for this lecture? New notes will continue from the next part of the lecture.')) return;
-      n.history.push({ at: Date.now(), content: `## ✨ AI live notes (cleared)\n${n.aiNotes}` });
+      n.history.push({ at: Date.now(), content: `## AI notes (cleared)\n${n.aiNotes}` });
       n.aiNotes = '';
       await store.put('notes', n);
       renderAiNotes();
@@ -2719,11 +2745,11 @@ function liveCard(it, idx) {
   it.used ||= { terms: [], add: [] };
   const el = h(`<div class="live-card">
     <div class="live-head"><span class="ts">${esc(it.from)}–${esc(it.to)}</span><span class="grow"></span>
-      <button class="icon-btn" data-a="insert" title="Insert into notes">↳</button><button class="icon-btn" data-a="del" title="Remove">✕</button></div>
+      <button class="icon-btn" data-a="insert" title="Insert into notes">${icon('download', 14)}</button><button class="icon-btn" data-a="del" title="Remove">${icon('x', 14)}</button></div>
     <ul class="md">${it.summary.map((b) => `<li>${renderMarkdown(b).replace(/^<p>|<\/p>\s*$/g, '')}</li>`).join('')}</ul>
     ${it.terms?.length ? `<div class="live-sec">Key terms</div>${it.terms.map((t, i) => `<div class="live-item ${it.used.terms.includes(i) ? 'used' : ''}"><span class="md"><b>${esc(t.term)}</b>: ${renderMarkdown(t.definition).replace(/^<p>|<\/p>\s*$/g, '')}</span><button data-a="card" data-i="${i}" title="Make a flashcard">＋🃏</button></div>`).join('')}` : ''}
     ${it.add_to_notes?.length ? `<div class="live-sec">Missing from your notes</div>${it.add_to_notes.map((t, i) => `<div class="live-item ${it.used.add.includes(i) ? 'used' : ''}"><span class="md">${renderMarkdown(t).replace(/^<p>|<\/p>\s*$/g, '')}</span><button data-a="add" data-i="${i}" title="Add to notes">＋ add</button></div>`).join('')}` : ''}
-    ${it.question ? `<div class="live-sec">Worth asking</div><div class="live-item"><span>❓ ${esc(it.question)}</span><button data-a="ask" title="Ask the assistant">💬</button><button data-a="q" title="Add to notes as a ❓ question">＋</button></div>` : ''}
+    ${it.question ? `<div class="live-sec">Worth asking</div><div class="live-item"><span>${esc(it.question)}</span><button data-a="ask" title="Ask the assistant">${icon('chat', 14)}</button><button data-a="q" title="Add to notes as a question to explain later">${icon('plus', 14)}</button></div>` : ''}
   </div>`);
   el.onclick = async (e) => {
     const b = e.target.closest('button[data-a]');
@@ -2731,7 +2757,7 @@ function liveCard(it, idx) {
     const a = b.dataset.a;
     const i = Number(b.dataset.i);
     if (a === 'insert') {
-      editor.insertBlock(`### ✨ Summary [${it.from}–${it.to}]\n${it.summary.map((x) => `- ${x}`).join('\n')}${it.terms?.length ? '\n' + it.terms.map((t) => `- ${t.term} :: ${t.definition}`).join('\n') : ''}`);
+      editor.insertBlock(`### Summary [${it.from}–${it.to}]\n${it.summary.map((x) => `- ${x}`).join('\n')}${it.terms?.length ? '\n' + it.terms.map((t) => `- ${t.term} :: ${t.definition}`).join('\n') : ''}`);
       toast('Inserted into notes');
     } else if (a === 'del') {
       S.note.liveSummaries.splice(idx, 1);
@@ -2749,7 +2775,7 @@ function liveCard(it, idx) {
     } else if (a === 'ask') return sendQuestion(it.question);
     else if (a === 'q') {
       editor.insertBlock(`- ❓ ${it.question}`);
-      toast('Added as a ❓ question');
+      toast('Added as a question to explain later');
     }
     persistNote();
     if (['card', 'add'].includes(a)) b.closest('.live-item').classList.add('used');
@@ -2760,11 +2786,11 @@ function liveCard(it, idx) {
 async function runLive({ manual = false } = {}) {
   const note = S.note;
   if (!note || S.liveBusy) return manual && S.liveBusy && toast('A live summary is already being written…');
-  if (!getSettings().anthropicKey) return manual && toast('Add your Anthropic API key in ⚙️ Settings first.', { error: true });
+  if (!getSettings().anthropicKey) return manual && toast('Add your Anthropic API key in Settings first.', { error: true });
   const last = note.liveSummaries.at(-1);
   const sinceAt = last?.untilAt || 0;
   const fresh = note.transcript.filter((t) => t.at > sinceAt);
-  if (!fresh.length && !els.editor.value.trim()) return manual && toast('Nothing new to summarize yet: start 🎙️ or write some notes.');
+  if (!fresh.length && !els.editor.value.trim()) return manual && toast('Nothing new to summarize yet: start recording or write some notes.');
   if (!fresh.length && manual && last && last.notesLen === els.editor.value.length) return toast('Nothing new since the last summary.');
   S.liveBusy = true;
   S.liveNote = note;
@@ -2813,7 +2839,7 @@ function wireLive() {
   $('#liveInsertAll').onclick = () => {
     const items = S.note?.liveSummaries || [];
     if (!items.length) return toast('No live summary yet.');
-    editor.insertBlock(`## ✨ Live summary\n${items.map((it) => `**[${it.from}–${it.to}]**\n${it.summary.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}`);
+    editor.insertBlock(`## Live summary\n${items.map((it) => `**[${it.from}–${it.to}]**\n${it.summary.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}`);
     toast('Inserted into notes');
   };
 }
@@ -2844,7 +2870,7 @@ function studyHub() {
   const notes = [...S.notes].sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.createdAt - b.createdAt);
   const prevSel = new Set(S.studySel?.courseId === S.course.id ? S.studySel.ids : notes.map((n) => n.id));
   openModal(
-    `<h2>🎓 Study hub · ${esc(S.course.name)} <button class="icon-btn" data-close>✕</button></h2>
+    `<h2>Study · ${esc(S.course.name)} <button class="icon-btn" data-close>${icon('x')}</button></h2>
      <div class="study-grid">
        <div class="study-side">
          <div class="row"><b>Lectures</b><span class="grow"></span><button class="link" id="stAll">All</button><button class="link" id="stNone">None</button></div>
@@ -2853,7 +2879,7 @@ function studyHub() {
          <p class="hint" id="stMode"></p>
        </div>
        <div class="study-main">
-         <div class="study-tools">${Object.entries(STUDY).map(([k, t]) => `<button data-kind="${k}">${t.label}</button>`).join('')}<button data-kind="test">🧪 Practice test</button><button data-kind="teach">🗣️ Teach it back</button><button data-kind="custom">✍️ Ask across lectures</button></div>
+         <div class="study-tools">${Object.entries(STUDY).map(([k, t]) => `<button data-kind="${k}">${t.label}</button>`).join('')}<button data-kind="test">Practice test</button><button data-kind="teach">Teach it back</button><button data-kind="custom">Ask across lectures</button></div>
          <div id="studyOut" class="study-out"><p class="hint">Pick lectures on the left, then a tool. <b>Study guide</b> and <b>cheat sheet</b> synthesize everything; <b>Practice test</b> is interactive and remembers what you got wrong; <b>My weak spots</b> and <b>Study plan</b> use your flashcard and test history.</p></div>
        </div>
      </div>`,
@@ -2907,7 +2933,7 @@ function studyPrompt(kind, sel) {
 
 async function runStudy(kind, sel, userText = '') {
   const out = $('#studyOut');
-  const label = kind === 'teach' ? '🗣️ Teach it back' : kind === 'custom' ? '✍️ Across lectures' : STUDY[kind].label;
+  const label = kind === 'teach' ? 'Teach it back' : kind === 'custom' ? 'Across lectures' : STUDY[kind].label;
   out.innerHTML = `<div class="result"><h4>${esc(label)}</h4><div class="md body typing"></div><div class="status-line muted">Reading ${sel.length} lecture${sel.length > 1 ? 's' : ''} and your sources…</div><div class="actions"><button data-stop>■ Stop</button></div></div>`;
   const body = $('.body', out);
   setBusy(true);
@@ -2953,7 +2979,7 @@ async function runStudy(kind, sel, userText = '') {
 function showStudyResult(kind, r) {
   const out = $('#studyOut');
   out.innerHTML = `<div class="result"><h4>${esc(r.label)} <span class="muted" style="font-weight:400;font-size:12px">${ago(r.at)}</span></h4><div class="md body"></div>
-    <div class="actions"><button data-a="note" class="primary">Save as a note</button><button data-a="copy">Copy</button><button data-a="drive">☁️ Save to Drive</button></div></div>`;
+    <div class="actions"><button data-a="note" class="primary">Save as a note</button><button data-a="copy">Copy</button><button data-a="drive">Save to Drive</button></div></div>`;
   $('.body', out).innerHTML = renderMarkdown(r.text, { cites: r.cites });
   bindCites(out, r.cites);
   $('.actions', out).onclick = async (e) => {
@@ -3024,14 +3050,14 @@ function runPractice(box, qs) {
       });
       const exp = $('.pt-exp', li);
       exp.hidden = false;
-      exp.innerHTML = `${ok ? '✅' : pick < 0 ? '⏭️ Skipped.' : '❌'} ${renderMarkdown(q.explanation)}`;
+      exp.innerHTML = `<b class="${ok ? 'ok' : 'bad'}">${ok ? 'Correct.' : pick < 0 ? 'Skipped.' : 'Not quite.'}</b> ${renderMarkdown(q.explanation)}`;
       log.push({ at: Date.now(), topic: q.topic, question: q.question, correct: ok });
     });
     if (log.length > 400) log.splice(0, log.length - 400);
     await store.put('courses', S.course);
     $('#ptScore').textContent = `Score: ${score}/${qs.length} (${Math.round((score / qs.length) * 100)}%)`;
     const btn = $('#ptCheck');
-    btn.textContent = missed.length ? `🃏 Make flashcards from the ${missed.length} I missed` : '🎉 Perfect!';
+    btn.textContent = missed.length ? `Make flashcards from the ${missed.length} I missed` : 'Perfect score';
     btn.onclick = missed.length
       ? () => {
           closeModal();
@@ -3128,7 +3154,7 @@ function deadlinesDialog() {
             const cal = t.date
               ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${S.course.name}: ${t.text.replace(/📌/g, '').trim()}`.slice(0, 200))}&dates=${ymd(t.date)}/${ymd(new Date(t.date.getTime() + 86400000))}&details=${encodeURIComponent(`From lecture "${t.note.title}" (${t.note.date || ''}) in Class Notes.`)}`
               : '';
-            return `<div class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''} /><span class="md txt">${renderMarkdown(t.text).replace(/^<p>|<\/p>\s*$/g, '')}</span>${t.date ? rel(t.date) : ''}<button class="link" data-go="${t.note.id}" title="Open lecture">${esc(t.note.title)}</button>${cal ? `<a href="${cal}" target="_blank" rel="noopener" title="Add to Google Calendar">📅</a>` : ''}</div>`;
+            return `<div class="todo ${t.done ? 'done' : ''}"><input type="checkbox" data-i="${i}" ${t.done ? 'checked' : ''} /><span class="md txt">${renderMarkdown(t.text).replace(/^<p>|<\/p>\s*$/g, '')}</span>${t.date ? rel(t.date) : ''}<button class="link" data-go="${t.note.id}" title="Open lecture">${esc(t.note.title)}</button>${cal ? `<a href="${cal}" target="_blank" rel="noopener" title="Add to Google Calendar">${icon('deadlines', 15)}</a>` : ''}</div>`;
           })
           .join('')
       : '<p class="hint">Nothing yet. In your notes, press <kbd>Alt A</kbd> to mark a line 📌 (e.g. "📌 Problem set 3 due Mar 14"), or add a checkbox <code>- [ ] read chapter 4</code>. They show up here, with dates detected automatically.</p>';
@@ -3153,8 +3179,8 @@ function deadlinesDialog() {
         }),
     );
   };
-  openModal(`<h2>📌 Deadlines &amp; to-dos · ${esc(S.course.name)} <button class="icon-btn" data-close>✕</button></h2>
-    <p class="hint">Collected from 📌 lines and unchecked <code>- [ ]</code> boxes in all lectures. Tick to mark done; 📅 adds it to Google Calendar.</p>
+  openModal(`<h2>Deadlines · ${esc(S.course.name)} <button class="icon-btn" data-close>${icon('x')}</button></h2>
+    <p class="hint">Collected from 📌 lines and unchecked <code>- [ ]</code> boxes in all lectures. Tick to mark done; the calendar button adds it to Google Calendar.</p>
     <div id="todoList" class="todo-list"></div>`);
   render();
 }
@@ -3193,7 +3219,7 @@ const pomo = {
       if (this.phase === 'work') this.rounds++;
       this.phase = this.phase === 'work' ? 'break' : 'work';
       this.endAt = Date.now() + this.dur();
-      const msg = this.phase === 'break' ? `🍅 Focus block ${this.rounds} done. Take a ${getSettings().pomodoroBreak}-minute break.` : '⏰ Break over. Back to it!';
+      const msg = this.phase === 'break' ? `Focus block ${this.rounds} done. Take a ${getSettings().pomodoroBreak}-minute break.` : 'Break over. Back to it.';
       toast(msg, { ms: 8000 });
       chime();
       try {
@@ -3244,44 +3270,42 @@ function commands() {
   const running = !!S.note?.classResumedAt;
   const C = (icon, label, run, keys = '', words = '') => ({ icon, label, run, keys, words });
   const list = [
-    C('⏺', running ? 'Pause class' : 'Record class (timer + recording + live transcript)', () => toggleClass(), 'Ctrl Alt S', 'start record class timer'),
-    C('🎙️', micOn() ? 'Stop recording + transcript' : 'Record + transcribe only', toggleMic, 'Ctrl Alt M', 'microphone audio'),
-    C('＋', 'New lecture', newNote, 'Ctrl Alt N', 'create note'),
-    C('✍️', 'View: Write', () => setView('edit'), '', 'editor type'),
-    C('◫', 'View: Split (write + formatted)', () => setView('split'), '', 'preview'),
-    C('📖', 'View: Read (formatted)', () => setView('preview'), '', 'preview'),
-    C('✨', 'View: AI notes (written live from the transcript)', () => setView('ai'), '', 'live notes'),
-    C('✏️', 'View: Draw (handwriting)', () => setView('draw'), 'Ctrl Alt D', 'pen sketch handwrite'),
-    C('💬', 'Ask the assistant', focusAsk, 'Ctrl K', 'question chat'),
-    C('✨', 'Explain the current line', explainHere, 'Ctrl E'),
-    C('⏪', 'Catch me up on the last few minutes', () => runReview('catchup'), 'Ctrl Shift U'),
+    C('mic', running ? 'Pause class' : 'Record class (timer + recording + live transcript)', () => toggleClass(), 'Ctrl Alt S', 'start record class timer'),
+    C('audio', micOn() ? 'Stop recording + transcript' : 'Record + transcribe only', toggleMic, 'Ctrl Alt M', 'microphone audio'),
+    C('plus', 'New lecture', newNote, 'Ctrl Alt N', 'create note'),
+    C('file', 'View: Notes', () => setView('edit'), '', 'editor write type'),
+    C('sparkles', 'View: AI notes (written live from the transcript)', () => setView('ai'), '', 'live notes'),
+    C('pencil', 'View: Draw (handwriting)', () => setView('draw'), 'Ctrl Alt D', 'pen sketch handwrite'),
+    C('chat', 'Ask the assistant', focusAsk, 'Ctrl K', 'question chat'),
+    C('sparkles', 'Explain the current line', explainHere, 'Ctrl E'),
+    C('rewind', 'Catch me up on the last few minutes', () => runReview('catchup'), 'Ctrl Shift U'),
     ...Object.entries(TOOLS)
       .filter(([k]) => k !== 'catchup')
-      .map(([k, t]) => C('🧠', t.label, () => runReview(k), '', 'review')),
-    C('✨', 'Live summary now', () => runLive({ manual: true }), 'Ctrl Alt L'),
-    C('✨', 'Update the AI notes now', () => runAiNotes({ manual: true }), 'Ctrl Alt I'),
-    C('🃏', 'Make flashcards from this lecture', generateCards),
-    C('🃏', 'Review flashcards', flashcardsDialog, '', 'study spaced repetition'),
-    C('🎓', 'Study hub: guide, practice test, study plan', studyHub, '', 'exam'),
-    C('📌', 'Deadlines & to-dos', deadlinesDialog, '', 'assignments due'),
-    C(aiMode() === 'closed' ? '🌐' : '📕', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
-    C('↕', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),
-    C('🍅', pomo.running ? 'Pause focus timer' : 'Start focus timer (Pomodoro)', () => pomo.toggle(), '', 'pomodoro'),
-    C(document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙', document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode', toggleTheme, 'Ctrl Alt T', 'theme'),
-    C('⤢', 'Focus mode', () => toggleFocus(), 'Ctrl \\'),
-    C('☰', 'Show / hide sidebar', toggleSidebar, 'Ctrl Alt B'),
-    C('◨', 'Show / hide assistant panel', () => togglePanel(), 'Ctrl Alt J'),
-    C('☁️', 'Save lecture to Google Drive', () => saveToDrive()),
-    C('⬇️', 'Download lecture as Markdown', () => $('#moreMenu [data-act=export-md]').click(), '', 'export'),
-    C('🖨️', 'Print / save as PDF', () => $('#moreMenu [data-act=print]').click(), '', 'pdf export'),
-    C('🕘', 'Restore an earlier version', historyDialog, '', 'history undo'),
-    C('📚', 'Sources: add files or link a Drive folder', () => switchTab('sources'), '', 'drive upload pdf slides'),
-    C('🔊', 'Recordings & transcript', () => switchTab('transcript'), '', 'audio'),
-    C('✎', 'Course settings', () => S.course && courseDialog(S.course)),
-    C('＋', 'New course', () => courseDialog()),
-    ...S.courses.filter((c) => c.id !== S.course?.id).map((c) => C('🎒', `Switch course: ${c.name}`, () => selectCourse(c.id), '', 'course')),
-    C('⚙️', 'Settings (API key, Drive, recording, appearance)', settingsDialog, '', 'preferences key'),
-    C('⌨️', 'Keyboard shortcuts', shortcutsDialog, 'Ctrl /'),
+      .map(([k, t]) => C(TOOL_META[k]?.icon || 'brain', t.label, () => runReview(k), '', 'review')),
+    C('sparkles', 'Live summary now', () => runLive({ manual: true }), 'Ctrl Alt L'),
+    C('sparkles', 'Update the AI notes now', () => runAiNotes({ manual: true }), 'Ctrl Alt I'),
+    C('cards', 'Make flashcards from this lecture', generateCards),
+    C('cards', 'Review flashcards', flashcardsDialog, '', 'study spaced repetition'),
+    C('study', 'Study: guide, practice test, study plan', studyHub, '', 'exam'),
+    C('deadlines', 'Deadlines & to-dos', deadlinesDialog, '', 'assignments due'),
+    C(aiMode() === 'closed' ? 'globe' : 'book', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
+    C('type', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),
+    C('timer', pomo.running ? 'Pause focus timer' : 'Start focus timer (Pomodoro)', () => pomo.toggle(), '', 'pomodoro'),
+    C(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode', toggleTheme, 'Ctrl Alt T', 'theme'),
+    C('focus', 'Focus mode', () => toggleFocus(), 'Ctrl \\'),
+    C('menu', 'Show / hide sidebar', toggleSidebar, 'Ctrl Alt B'),
+    C('panel', 'Show / hide assistant panel', () => togglePanel(), 'Ctrl Alt J'),
+    C('cloud', 'Save lecture to Google Drive', () => saveToDrive()),
+    C('download', 'Download lecture as Markdown', () => $('#moreMenu [data-act=export-md]').click(), '', 'export'),
+    C('print', 'Print / save as PDF', () => $('#moreMenu [data-act=print]').click(), '', 'pdf export'),
+    C('history', 'Restore an earlier version', historyDialog, '', 'history undo'),
+    C('library', 'Sources: add files or link a Drive folder', () => switchTab('sources'), '', 'drive upload pdf slides'),
+    C('audio', 'Recordings & transcript', () => switchTab('transcript'), '', 'audio'),
+    C('settings', 'Course settings', () => S.course && courseDialog(S.course)),
+    C('plus', 'New course', () => courseDialog()),
+    ...S.courses.filter((c) => c.id !== S.course?.id).map((c) => C('folder', `Switch course: ${c.name}`, () => selectCourse(c.id), '', 'course')),
+    C('settings', 'Settings (API key, Drive, recording, appearance)', settingsDialog, '', 'preferences key'),
+    C('keyboard', 'Keyboard shortcuts', shortcutsDialog, 'Ctrl /'),
   ];
   return list;
 }
@@ -3309,10 +3333,10 @@ function fuzzy(text, q) {
 
 async function openPalette(initial = '') {
   if ($('#palette')) return;
-  const all = await store.all('notes');
   const courseName = Object.fromEntries(S.courses.map((c) => [c.id, c.name]));
+  // Show the box first (so typing right after Ctrl+P lands in it); other courses' lectures load a moment later.
   // The open lecture has unsaved text in the editor: use that.
-  const notes = all.map((n) => (n.id === S.note?.id ? { ...n, content: els.editor.value } : n));
+  let notes = S.notes.map((n) => (n.id === S.note?.id ? { ...n, content: els.editor.value } : n));
   const el = h(`<div id="palette" class="palette-wrap" role="dialog" aria-label="Command palette">
     <div class="palette">
       <input type="text" id="palIn" placeholder="Type a command, a lecture, or words from your notes…" autocomplete="off" spellcheck="false" />
@@ -3354,7 +3378,9 @@ async function openPalette(initial = '') {
           const i = text.toLowerCase().indexOf(lq);
           if (i < 0) continue;
           const snip = text.slice(Math.max(0, i - 40), i + q.length + 60).replace(/\s+/g, ' ');
-          scored.push({ kind: 'text', note: n, snip, q, index: i < (n.content || '').length ? i : -1, sc: 1 });
+          const inNotes = i < (n.content || '').length;
+          const nth = inNotes ? (n.content || '').slice(0, i).toLowerCase().split(lq).length - 1 : 0;
+          scored.push({ kind: 'text', note: n, snip, q, index: inNotes ? i : -1, nth, sc: 1 });
         }
       }
       out = scored.sort((a, b) => b.sc - a.sc).slice(0, 40);
@@ -3366,9 +3392,9 @@ async function openPalette(initial = '') {
       ? items
           .map((it, i) => {
             const cls = `pal-item ${i === sel ? 'sel' : ''}`;
-            if (it.kind === 'cmd') return `<div class="${cls}" data-i="${i}"><span class="pi">${it.cmd.icon}</span><span class="pl">${hl(it.cmd.label)}</span>${it.cmd.keys ? `<span class="pk">${it.cmd.keys.split(' ').map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>` : ''}</div>`;
-            if (it.kind === 'note') return `<div class="${cls}" data-i="${i}"><span class="pi">📄</span><span class="pl">${hl(it.note.title || 'Untitled')}<small>${esc(courseName[it.note.courseId] || '')} · ${esc(it.note.date || '')}</small></span></div>`;
-            return `<div class="${cls}" data-i="${i}"><span class="pi">🔎</span><span class="pl"><small>${esc(it.note.title)} · ${esc(courseName[it.note.courseId] || '')}</small>…${hl(it.snip)}…</span></div>`;
+            if (it.kind === 'cmd') return `<div class="${cls}" data-i="${i}"><span class="pi">${icon(it.cmd.icon, 16)}</span><span class="pl">${hl(it.cmd.label)}</span>${it.cmd.keys ? `<span class="pk">${it.cmd.keys.split(' ').map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>` : ''}</div>`;
+            if (it.kind === 'note') return `<div class="${cls}" data-i="${i}"><span class="pi">${icon('file', 16)}</span><span class="pl">${hl(it.note.title || 'Untitled')}<small>${esc(courseName[it.note.courseId] || '')} · ${esc(it.note.date || '')}</small></span></div>`;
+            return `<div class="${cls}" data-i="${i}"><span class="pi">${icon('search', 16)}</span><span class="pl"><small>${esc(it.note.title)} · ${esc(courseName[it.note.courseId] || '')}</small>…${hl(it.snip)}…</span></div>`;
           })
           .join('')
       : '<div class="pal-empty">Nothing found. Try fewer words.</div>';
@@ -3382,10 +3408,8 @@ async function openPalette(initial = '') {
     if (S.note?.id !== it.note.id) await openNote(it.note.id);
     if (it.kind === 'text' && it.index < 0) return setView('ai'); // the match is in the AI notes
     if (it.kind === 'text' && it.index >= 0) {
-      if (['preview', 'draw', 'ai'].includes(getSettings().viewMode)) setView('edit');
-      els.editor.focus();
-      els.editor.setSelectionRange(it.index, it.index + it.q.length);
-      scrollToCaret();
+      if (getSettings().viewMode === 'draw') setView('edit');
+      if (!els.editor.findAndSelect(it.q, it.nth)) els.editor.findAndSelect(it.q, 0);
     }
   };
   input.addEventListener('input', () => {
@@ -3419,75 +3443,52 @@ async function openPalette(initial = '') {
   input.value = initial;
   render();
   input.focus();
-}
-
-/** Scroll the textarea so the caret is visible (browsers don't do this after setSelectionRange). */
-function scrollToCaret(ta = els.editor) {
-  const { top } = caretCoords(ta, ta.selectionStart);
-  const target = top - ta.clientHeight / 3;
-  ta.scrollTop = Math.max(0, target);
-}
-
-/** Pixel position of a character in a textarea, relative to its content box (mirror-div technique). */
-function caretCoords(ta, pos) {
-  const cs = getComputedStyle(ta);
-  const div = document.createElement('div');
-  for (const p of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize', 'wordSpacing', 'textIndent']) div.style[p] = cs[p];
-  Object.assign(div.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', top: '0', left: '-9999px' });
-  div.textContent = ta.value.slice(0, pos);
-  const span = document.createElement('span');
-  span.textContent = ta.value.slice(pos, pos + 1) || '.';
-  div.appendChild(span);
-  document.body.appendChild(div);
-  const r = { top: span.offsetTop, left: span.offsetLeft, height: parseFloat(cs.lineHeight) || 24 };
-  div.remove();
-  return r;
+  const all = await store.all('notes');
+  if (!el.isConnected) return;
+  notes = all.map((n) => (n.id === S.note?.id ? { ...n, content: els.editor.value } : n));
+  render();
 }
 
 // ---------- Slash menu ("/" at the start of a line) ----------
 
 const SLASH = [
-  { k: 'h1', icon: 'H1', label: 'Big heading', text: '# ' },
-  { k: 'h2', icon: 'H2', label: 'Heading', text: '## ' },
-  { k: 'h3', icon: 'H3', label: 'Small heading', text: '### ' },
-  { k: 'bullet', icon: '•', label: 'Bullet list', text: '- ' },
-  { k: 'numbered', icon: '1.', label: 'Numbered list', text: '1. ' },
-  { k: 'todo checkbox', icon: '☑', label: 'Checkbox / to-do', text: '- [ ] ' },
-  { k: 'definition flashcard term', icon: '📖', label: 'Definition (becomes a flashcard)', text: '‸ :: ' },
-  { k: 'important star', icon: '⭐', label: 'Important point', text: '⭐ ' },
-  { k: 'confusing question', icon: '❓', label: 'Confusing: explain later', text: '❓ ' },
-  { k: 'deadline assignment exam pin', icon: '📌', label: 'Deadline / exam info', text: '📌 ' },
-  { k: 'timestamp time', icon: '🕒', label: 'Timestamp', text: () => `${getTimestamp()} ` },
-  { k: 'math inline formula', icon: '∑', label: 'Math (inline)', text: '$‸$' },
-  { k: 'math block equation', icon: '∫', label: 'Math (block)', text: '$$\n‸\n$$' },
-  { k: 'table', icon: '▦', label: 'Table', text: '| ‸ |  |\n|---|---|\n|  |  |' },
-  { k: 'quote', icon: '❝', label: 'Quote', text: '> ' },
-  { k: 'code', icon: '</>', label: 'Code block', text: '```\n‸\n```' },
-  { k: 'divider line', icon: '―', label: 'Divider', text: '---\n' },
-  { k: 'ask ai question', icon: '💬', label: 'Ask the assistant…', action: () => focusAsk() },
-  { k: 'explain ai', icon: '✨', label: 'Explain the line above', action: () => explainAbove() },
-  { k: 'draw sketch', icon: '✏️', label: 'Switch to Draw view', action: () => setView('draw') },
+  { k: 'title h1', label: 'Title', icon: 'type', run: (c) => c.setNode('heading', { level: 1 }) },
+  { k: 'heading h2', label: 'Heading', icon: 'type', run: (c) => c.setNode('heading', { level: 2 }) },
+  { k: 'subheading h3', label: 'Subheading', icon: 'type', run: (c) => c.setNode('heading', { level: 3 }) },
+  { k: 'bullet list', label: 'Bulleted list', icon: 'bullets', run: (c) => c.toggleBulletList() },
+  { k: 'numbered list', label: 'Numbered list', icon: 'numbers', run: (c) => c.toggleOrderedList() },
+  { k: 'todo checkbox checklist', label: 'Checklist', icon: 'checklist', run: (c) => c.toggleTaskList() },
+  { k: 'definition flashcard term', label: 'Definition (becomes a flashcard)', icon: 'book', text: ' :: ', caretBack: 4 },
+  { k: 'important star', label: 'Important point', icon: 'star', text: '⭐ ' },
+  { k: 'confusing question', label: 'Confusing: explain later', icon: 'question', text: '❓ ' },
+  { k: 'deadline assignment exam pin', label: 'Deadline or exam info', icon: 'pin', text: '📌 ' },
+  { k: 'timestamp time', label: 'Timestamp', icon: 'clock', text: () => `${getTimestamp()} ` },
+  { k: 'math equation formula', label: 'Equation', icon: 'math', run: (c) => c.insertInlineMath({ latex: 'x^2' }) },
+  { k: 'table', label: 'Table', icon: 'table', run: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
+  { k: 'quote', label: 'Quote', icon: 'quote', run: (c) => c.toggleBlockquote() },
+  { k: 'code', label: 'Code block', icon: 'code', run: (c) => c.toggleCodeBlock() },
+  { k: 'divider line rule', label: 'Divider', icon: 'rule', run: (c) => c.setHorizontalRule() },
+  { k: 'ask ai question', label: 'Ask the assistant', icon: 'chat', action: () => focusAsk() },
+  { k: 'explain ai', label: 'Explain the line above', icon: 'sparkles', action: () => explainAbove() },
+  { k: 'draw sketch', label: 'Switch to Draw', icon: 'pencil', action: () => setView('draw') },
 ];
 
-const slash = { open: false, start: 0, sel: 0, items: [] };
+const slash = { open: false, len: 0, sel: 0, items: [] };
 
 function explainAbove() {
-  const v = els.editor.value;
-  const lineStart = v.lastIndexOf('\n', els.editor.selectionStart - 1);
-  const prev = v.slice(0, Math.max(0, lineStart)).split('\n').reverse().find((l) => l.trim());
-  if (!prev) return toast('Nothing above to explain.');
-  sendQuestion(QUICK.explain(prev.replace(/^\s*([-*+]|\d+[.)])\s+/, '').trim()), { selection: '' });
+  const prev = els.editor.previousBlockText();
+  if (!prev.trim()) return toast('Nothing above to explain.');
+  sendQuestion(QUICK.explain(prev.replace(/^\[[\d:]+\]\s*/, '').trim()), { selection: '' });
 }
 
 function slashUpdate() {
-  const ta = els.editor;
-  const pos = ta.selectionStart;
-  if (pos !== ta.selectionEnd) return slashClose();
-  const v = ta.value;
-  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
-  const m = /^(\s*(?:[-*+]\s+)?)\/([\w ]{0,24})$/.exec(v.slice(lineStart, pos));
-  if (!m) return slashClose();
-  const q = m[2].trim().toLowerCase();
+  const ed = els.editor.editor;
+  const { $from, empty } = ed.state.selection;
+  if (!empty || !ed.isFocused) return slashClose();
+  const before = $from.parent.textBetween(0, $from.parentOffset, '\n', ' ');
+  const m = /^\/([\w ]{0,24})$/.exec(before);
+  if (!m || $from.parent.type.name === 'codeBlock') return slashClose();
+  const q = m[1].trim().toLowerCase();
   const items = q
     ? SLASH.map((it) => ({ it, sc: fuzzy(`${it.k} ${it.label}`, q) }))
         .filter((x) => x.sc)
@@ -3496,7 +3497,7 @@ function slashUpdate() {
     : SLASH;
   if (!items.length) return slashClose();
   slash.open = true;
-  slash.start = lineStart + m[1].length;
+  slash.len = before.length;
   slash.items = items;
   slash.sel = Math.min(slash.sel, items.length - 1);
   let menu = $('#slashMenu');
@@ -3509,12 +3510,10 @@ function slashUpdate() {
       if (i !== undefined) slashPick(Number(i));
     });
   }
-  menu.innerHTML = `<div class="slash-hint">Insert…</div>${items.map((it, i) => `<div class="slash-item ${i === slash.sel ? 'sel' : ''}" data-i="${i}"><span class="si">${it.icon}</span>${esc(it.label)}</div>`).join('')}`;
-  const c = caretCoords(ta, pos);
-  const r = ta.getBoundingClientRect();
-  const top = r.top + c.top - ta.scrollTop + c.height + 4;
-  menu.style.left = `${Math.min(r.left + c.left, window.innerWidth - 270)}px`;
-  menu.style.top = `${Math.min(top, window.innerHeight - Math.min(360, menu.offsetHeight) - 8)}px`;
+  menu.innerHTML = `<div class="slash-hint">Insert</div>${items.map((it, i) => `<div class="slash-item ${i === slash.sel ? 'sel' : ''}" data-i="${i}"><span class="si">${icon(it.icon, 15)}</span>${esc(it.label)}</div>`).join('')}`;
+  const c = els.editor.coordsAtCursor();
+  menu.style.left = `${Math.min(c.left, window.innerWidth - 270)}px`;
+  menu.style.top = `${Math.min(c.bottom + 6, window.innerHeight - Math.min(360, menu.offsetHeight) - 8)}px`;
   menu.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -3526,32 +3525,29 @@ function slashClose() {
 
 function slashPick(i) {
   const it = slash.items[i];
-  const ta = els.editor;
-  const end = ta.selectionStart;
+  const len = slash.len;
   slashClose();
   if (!it) return;
-  ta.setSelectionRange(slash.start, end);
-  if (it.action) {
-    document.execCommand('delete');
-    return it.action();
+  els.editor.deleteBefore(len);
+  if (it.action) return it.action();
+  const ed = els.editor.editor;
+  if (it.run) return it.run(ed.chain().focus()).run();
+  const text = typeof it.text === 'function' ? it.text() : it.text;
+  ed.chain().focus().insertContent(text).run();
+  if (it.caretBack) {
+    const { from } = ed.state.selection;
+    ed.commands.setTextSelection(from - it.caretBack);
   }
-  let text = typeof it.text === 'function' ? it.text() : it.text;
-  const caret = text.indexOf('‸'); // where the cursor goes after inserting
-  if (caret >= 0) text = text.slice(0, caret) + text.slice(caret + 1);
-  if (!document.execCommand('insertText', false, text)) {
-    ta.setRangeText(text, slash.start, end, 'end');
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-  if (caret >= 0) ta.setSelectionRange(slash.start + caret, slash.start + caret);
 }
 
 function wireSlash() {
-  const ta = els.editor;
-  ta.addEventListener('input', slashUpdate);
-  ta.addEventListener('blur', () => setTimeout(slashClose, 120));
-  ta.addEventListener('scroll', () => slash.open && slashClose());
-  // Capture phase so the menu gets Enter / arrows before the editor's list handling.
-  ta.addEventListener(
+  const ed = els.editor.editor;
+  ed.on('update', slashUpdate);
+  ed.on('selectionUpdate', () => slash.open && slashUpdate());
+  ed.on('blur', () => setTimeout(slashClose, 120));
+  $('#editor').addEventListener('scroll', () => slash.open && slashClose());
+  // Capture phase: the menu gets Enter / arrows before the editor does.
+  els.editor.dom.addEventListener(
     'keydown',
     (e) => {
       if (!slash.open) return;
@@ -3572,6 +3568,179 @@ function wireSlash() {
     },
     true,
   );
+}
+
+// ---------- Formatting bar ----------
+
+const TEXT_COLORS = [
+  ['Automatic', ''], ['Gray', '#8e8e93'], ['Red', '#e0352b'], ['Orange', '#e8830c'], ['Yellow', '#b38f00'], ['Green', '#2a9d4b'],
+  ['Teal', '#1c9bb3'], ['Blue', '#0a6fd8'], ['Indigo', '#5145d6'], ['Purple', '#9c46c9'], ['Pink', '#e0245e'], ['Brown', '#8a6a4b'],
+];
+const HIGHLIGHTS = [['None', ''], ['Yellow', '#fff1a6'], ['Green', '#cbf2c9'], ['Blue', '#d3e8ff'], ['Pink', '#ffd9e6'], ['Purple', '#e8ddff'], ['Orange', '#ffe2bf']];
+
+function fmtCmd(cmd) {
+  const ed = els.editor.editor;
+  const c = () => ed.chain().focus();
+  if (getSettings().viewMode === 'draw') setView('edit');
+  switch (cmd) {
+    case 'undo': return c().undo().run();
+    case 'redo': return c().redo().run();
+    case 'bold': return c().toggleBold().run();
+    case 'italic': return c().toggleItalic().run();
+    case 'underline': return c().toggleUnderline().run();
+    case 'strike': return c().toggleStrike().run();
+    case 'sup': return c().toggleSuperscript().run();
+    case 'sub': return c().toggleSubscript().run();
+    case 'code-inline': return c().toggleCode().run();
+    case 'align-left': case 'align-center': case 'align-right': case 'align-justify':
+      return c().setTextAlign(cmd.slice(6)).run();
+    case 'bullets': return c().toggleBulletList().run();
+    case 'numbers': return c().toggleOrderedList().run();
+    case 'checklist': return c().toggleTaskList().run();
+    case 'indent': return c().sinkListItem(ed.isActive('taskItem') ? 'taskItem' : 'listItem').run() || toast('Indent works inside lists. Start a list first.');
+    case 'outdent': return c().liftListItem(ed.isActive('taskItem') ? 'taskItem' : 'listItem').run();
+    case 'rule': return c().setHorizontalRule().run();
+    case 'table': return c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    case 'table-row': return c().addRowAfter().run() || toast('Put the cursor in a table first.');
+    case 'table-col': return c().addColumnAfter().run() || toast('Put the cursor in a table first.');
+    case 'table-del': return c().deleteTable().run() || toast('Put the cursor in a table first.');
+    case 'clear': return c().unsetAllMarks().clearNodes().run();
+    case 'link': {
+      const prev = ed.getAttributes('link').href || '';
+      const url = prompt('Link address (leave empty to remove the link):', prev || 'https://');
+      if (url === null) return;
+      if (!url.trim() || url.trim() === 'https://') return c().extendMarkRange('link').unsetLink().run();
+      if (ed.state.selection.empty && !prev) return c().insertContent(`<a href="${esc(url.trim())}">${esc(url.trim())}</a>`).run();
+      return c().extendMarkRange('link').setLink({ href: url.trim() }).run();
+    }
+    case 'math': {
+      const sel = els.editor.selectedText().trim();
+      const latex = sel || prompt('Equation (LaTeX), e.g.  E = mc^2   or   \\frac{a}{b}', '');
+      if (!latex) return;
+      return c().insertInlineMath({ latex }).run();
+    }
+    case 'time': return c().insertContent(`${getTimestamp()} `).run();
+    case 'star': return els.editor.togglePrefix('⭐ ');
+    case 'confused': return els.editor.togglePrefix('❓ ');
+    case 'todo-pin': return els.editor.togglePrefix('📌 ');
+    case 'def': {
+      if (els.editor.currentLine().includes('::')) return toast('This line is already a definition (term :: meaning).');
+      if (!els.editor.currentLine().trim()) {
+        c().insertContent(' :: ').run();
+        const { from } = ed.state.selection;
+        return ed.commands.setTextSelection(from - 4);
+      }
+      return els.editor.appendToBlock(' :: ');
+    }
+    case 'explain': return explainHere();
+    case 'ask': {
+      const sel = els.editor.selectedText();
+      if (sel) setAskSelection(sel);
+      return focusAsk();
+    }
+    case 'catchup': return runReview('catchup');
+  }
+}
+
+function applyStyle(v) {
+  const c = els.editor.editor.chain().focus();
+  if (v === 'p') c.setParagraph();
+  else if (v === 'quote') c.setParagraph().toggleBlockquote();
+  else if (v === 'code') c.toggleCodeBlock();
+  else c.setHeading({ level: Number(v.slice(1)) });
+  c.run();
+}
+
+function onMathClick(node, pos, kind) {
+  const latex = prompt('Edit equation (LaTeX). Leave empty to delete it.', node.attrs.latex);
+  if (latex === null) return;
+  const ed = els.editor.editor;
+  if (!latex.trim()) return ed.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).run();
+  const cmd = kind === 'block' ? 'updateBlockMath' : 'updateInlineMath';
+  if (ed.commands[cmd]) ed.chain().focus().setNodeSelection(pos)[cmd]({ latex }).run();
+}
+
+/** Keep the bar in sync with the text under the cursor (bold lit up, current style, font, size…). */
+function renderRibbon() {
+  const ed = els.editor.editor;
+  if (!ed) return;
+  const active = {
+    bold: ed.isActive('bold'), italic: ed.isActive('italic'), underline: ed.isActive('underline'), strike: ed.isActive('strike'),
+    bullets: ed.isActive('bulletList'), numbers: ed.isActive('orderedList'), checklist: ed.isActive('taskList'), link: ed.isActive('link'),
+    sup: ed.isActive('superscript'), sub: ed.isActive('subscript'), 'code-inline': ed.isActive('code'),
+  };
+  $$('#toolbar [data-cmd]').forEach((b) => b.classList.toggle('active', !!active[b.dataset.cmd]));
+  $('#fmtStyle').value = ed.isActive('heading', { level: 1 }) ? 'h1' : ed.isActive('heading', { level: 2 }) ? 'h2' : ed.isActive('heading', { level: 3 }) ? 'h3' : ed.isActive('blockquote') ? 'quote' : ed.isActive('codeBlock') ? 'code' : 'p';
+  const ts = ed.getAttributes('textStyle');
+  const font = $('#fmtFont');
+  font.value = [...font.options].some((o) => o.value === (ts.fontFamily || '')) ? ts.fontFamily || '' : '';
+  $('#fmtSize').value = ts.fontSize ? String(parseInt(ts.fontSize, 10)) : '';
+  $('#colorBar').style.background = ts.color || 'currentColor';
+  $('#hlBar').style.background = ed.getAttributes('highlight').color || 'transparent';
+  const align = ['center', 'right', 'justify'].find((a) => ed.isActive({ textAlign: a })) || 'left';
+  if ($('#alignIcon').dataset.a !== align) {
+    $('#alignIcon').dataset.a = align;
+    $('#alignIcon').innerHTML = icon(`align-${align}`);
+  }
+  $$('#toolbar [data-cmd^="align-"]').forEach((b) => b.classList.toggle('active', b.dataset.cmd === `align-${align}`));
+}
+
+function wireRibbon() {
+  const bar = $('#toolbar');
+  // Keep the editor's selection when clicking buttons.
+  bar.addEventListener('mousedown', (e) => e.target.closest('button') && e.preventDefault());
+  bar.addEventListener('click', (e) => {
+    const pop = e.target.closest('[data-pop]');
+    if (pop) {
+      const panel = $(`[data-popover="${pop.dataset.pop}"]`, bar);
+      const open = panel.hidden;
+      $$('.popover', bar).forEach((p) => (p.hidden = true));
+      panel.hidden = !open;
+      if (open) {
+        // The bar scrolls sideways, so menus are positioned on screen rather than inside it.
+        const r = pop.getBoundingClientRect();
+        panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - panel.offsetWidth - 8))}px`;
+        panel.style.top = `${r.bottom + 2}px`;
+      }
+      return;
+    }
+    const b = e.target.closest('[data-cmd]');
+    if (b) {
+      $$('.popover', bar).forEach((p) => (p.hidden = true));
+      fmtCmd(b.dataset.cmd);
+      return;
+    }
+    const sw = e.target.closest('[data-color], [data-hl]');
+    if (sw) {
+      const c = els.editor.editor.chain().focus();
+      if (sw.dataset.color !== undefined) (sw.dataset.color ? c.setColor(sw.dataset.color) : c.unsetColor()).run();
+      else (sw.dataset.hl ? c.setHighlight({ color: sw.dataset.hl }) : c.unsetHighlight()).run();
+      $$('.popover', bar).forEach((p) => (p.hidden = true));
+    }
+  });
+  document.addEventListener('mousedown', (e) => !e.target.closest('#toolbar .pop-wrap') && $$('#toolbar .popover').forEach((p) => (p.hidden = true)));
+  $('[data-popover="color"]', bar).innerHTML = `<div class="pop-title">Text colour</div><div class="swatch-grid">${TEXT_COLORS.map(([n, c]) => `<button data-color="${c}" title="${n}" class="sw ${c ? '' : 'auto'}" style="--c:${c || 'transparent'}">${c ? '' : 'A'}</button>`).join('')}</div>`;
+  $('[data-popover="highlight"]', bar).innerHTML = `<div class="pop-title">Highlight</div><div class="swatch-grid">${HIGHLIGHTS.map(([n, c]) => `<button data-hl="${c}" title="${n}" class="sw ${c ? '' : 'none'}" style="--c:${c || 'transparent'}"></button>`).join('')}</div>`;
+  $('#fmtStyle').onchange = (e) => applyStyle(e.target.value);
+  $('#fmtFont').onchange = (e) => {
+    const c = els.editor.editor.chain().focus();
+    (e.target.value ? c.setFontFamily(e.target.value) : c.unsetFontFamily()).run();
+  };
+  $('#fmtSize').onchange = (e) => {
+    const c = els.editor.editor.chain().focus();
+    (e.target.value ? c.setFontSize(`${e.target.value}px`) : c.unsetFontSize()).run();
+  };
+  const ed = els.editor.editor;
+  ed.on('selectionUpdate', renderRibbon);
+  ed.on('transaction', renderRibbon);
+  // Timestamp chips: click to replay the recording from that moment.
+  els.editor.dom.addEventListener('click', (e) => {
+    const chip = e.target.closest('.ts-chip');
+    if (!chip || !S.audio.length) return;
+    const m = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/.exec(chip.dataset.ts);
+    if (m && !playAt(clockToMs(m[1], m[2], m[3]))) toast('No recording covers that timestamp.');
+  });
+  renderRibbon();
 }
 
 // ---------- Panel tabs & layout ----------
@@ -3684,21 +3853,7 @@ function wire() {
   $$('.tabs button').forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)));
   $$('#styleSeg button').forEach((b) => (b.onclick = () => setStyle(b.dataset.style)));
 
-  // Toolbar: keep the editor's selection when clicking buttons.
-  $('#toolbar').addEventListener('mousedown', (e) => e.target.closest('button') && e.preventDefault());
-  $('#toolbar').onclick = (e) => {
-    const f = e.target.closest('button')?.dataset.fmt;
-    if (!f) return;
-    if (f === 'explain') return explainHere();
-    if (f === 'ask') {
-      if (els.editor.selectionEnd > els.editor.selectionStart) setAskSelection(editor.selection());
-      return focusAsk();
-    }
-    if (f === 'catchup') return runReview('catchup');
-    if (f === 'palette') return openPalette();
-    if (getSettings().viewMode === 'preview') setView('edit');
-    editor.fmt[f]?.();
-  };
+  wireRibbon();
 
   // More menu
   const menu = $('#moreMenu');
@@ -3714,12 +3869,11 @@ function wire() {
     else if (a === 'export-md') download(`${safeName(`${S.note.date} ${S.note.title}`)}.md`, `# ${S.note.title}\n\n${fullMarkdown({ ...S.note, content: els.editor.value })}`);
     else if (a === 'copy-md') navigator.clipboard.writeText(els.editor.value).then(() => toast('Copied'));
     else if (a === 'print') {
-      renderPreview();
       const prev = getSettings().viewMode;
-      els.editorWrap.className = 'editor-wrap preview';
+      if (prev !== 'edit') setView('edit');
       setTimeout(() => {
         window.print();
-        setView(prev);
+        if (prev !== 'edit') setView(prev);
       }, 50);
     } else if (a === 'history') historyDialog();
     else if (a === 'delete') deleteLecture(S.note);
@@ -3781,6 +3935,7 @@ function wire() {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (els.modal.open && !(mod && k === 's')) return;
+    if (e.defaultPrevented && els.editor.dom.contains(e.target)) return; // the editor handled it
     if (getSettings().viewMode === 'draw' && inkKeys(e, mod, k)) return;
     if (mod && !e.shiftKey && !e.altKey && k === 'p') {
       e.preventDefault();
@@ -3827,7 +3982,7 @@ function wire() {
       toggleMic();
     } else if (mod && e.shiftKey && k === 'p') {
       e.preventDefault();
-      const order = ['edit', 'split', 'preview', 'ai', 'draw'];
+      const order = ['edit', 'ai', 'draw'];
       setView(order[(order.indexOf(getSettings().viewMode) + 1) % order.length]);
     } else if (mod && e.shiftKey && k === 'f') {
       e.preventDefault();

@@ -29,7 +29,7 @@ export function renderMarkdown(text, { cites = [] } = {}) {
   html = html.replace(/⟦(\d+)⟧/g, (_, n) => {
     const c = cites.find((x) => x.n === Number(n));
     const tip = c ? `${c.name}${c.where ? ' · ' + c.where : ''}` : 'source';
-    return `<button class="cite${c?.web ? ' web' : ''}" data-cite="${n}" title="${esc(tip)}">${c?.web ? '🌐' : ''}${n}</button>`;
+    return `<button class="cite${c?.web ? ' web' : ''}" data-cite="${n}" title="${esc(tip)}">${n}</button>`;
   });
   return html;
 }

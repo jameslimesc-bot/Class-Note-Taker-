@@ -423,7 +423,7 @@ export const TOOLS = {
       "Compare my notes with today's lecture material and the transcript. List the important points I missed or got wrong, most important first. For each: what it is, a 1-2 sentence explanation, and a citation. Finish with any of my notes that look incorrect, with a correction.",
   },
   confusions: {
-    label: 'Explain my ❓ questions',
+    label: 'Explain my questions',
     style: 'deep',
     prompt:
       'In my notes, lines marked with ❓ (or ending in "?") are things I was confused about during class. Answer each one clearly and briefly, grounded in the course sources with citations. Use the line itself as a heading for each answer.',
@@ -601,27 +601,27 @@ function lecturesBlock(notes, budget = 160000) {
 
 export const STUDY = {
   guide: {
-    label: '📘 Study guide',
+    label: 'Study guide',
     prompt:
       'Synthesize these lectures into one exam study guide. Structure: the big picture in 3 sentences; then each major topic with key ideas, definitions, formulas and worked mini-examples; then how the topics connect; then a checklist of what I must be able to do. Correct my notes where the sources disagree. Cite sources.',
   },
   connect: {
-    label: '🔗 Connect the lectures',
+    label: 'Connect the lectures',
     prompt:
       'Show how these lectures connect. Build a concept outline (nested bullets) from the most fundamental ideas to the most advanced, and for each link say in one line how one idea builds on or relates to another. Then list 5 "big questions" that tie several lectures together, each with a short answer. Cite sources.',
   },
   weak: {
-    label: '🎯 My weak spots',
+    label: 'My weak spots',
     prompt:
       'Using my flashcard and quiz history, my ❓ questions and my notes, identify my weakest topics. For each (most urgent first): why it is likely weak, a clear re-explanation, one quick self-check question with the answer hidden in <details><summary>Answer</summary>…</details>. Cite sources.',
   },
   plan: {
-    label: '📅 Study plan',
+    label: 'Study plan',
     prompt:
       'Make me a day-by-day study plan until the exam date (or for the next 7 days if there is none). Prioritize my weak spots and the most important topics, use spaced repetition (revisit topics), mix in practice questions, and keep each day realistic (about 60-90 minutes unless the exam is close). Format as a checklist per day with "- [ ]" items so I can tick them off.',
   },
   cheatsheet: {
-    label: '🗒️ One-page cheat sheet',
+    label: 'Cheat sheet',
     prompt:
       'Make a dense one-page cheat sheet for these lectures: definitions, formulas (LaTeX), key facts, common pitfalls and a mini-example where it saves time. Use compact headings and bullets, no fluff. Cite sources sparingly (only for formulas and definitions).',
   },

@@ -1,0 +1,336 @@
+// The notes editor: formatted as you type (like Word or Pages), saved as HTML for full fidelity and as
+// Markdown for everything else in the app (AI, search, flashcards, deadlines, exports).
+import { Editor, Extension, InputRule } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import StarterKit from '@tiptap/starter-kit';
+import { Markdown } from '@tiptap/markdown';
+import { TextStyleKit } from '@tiptap/extension-text-style';
+import TextAlign from '@tiptap/extension-text-align';
+import Highlight from '@tiptap/extension-highlight';
+import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { TableKit } from '@tiptap/extension-table';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+import { Placeholder, CharacterCount } from '@tiptap/extensions';
+import { Mathematics, migrateMathStrings } from '@tiptap/extension-mathematics';
+import 'katex/dist/katex.min.css';
+
+// Typing shortcuts: -> becomes →, != becomes ≠ and so on (when "Smart symbols" is on).
+const SYMBOLS = [
+  ['<=>', '⇔'],
+  ['->', '→'],
+  ['<-', '←'],
+  ['=>', '⇒'],
+  ['!=', '≠'],
+  ['>=', '≥'],
+  ['<=', '≤'],
+  ['+-', '±'],
+  ['~=', '≈'],
+];
+
+function smartSymbols(enabled) {
+  return Extension.create({
+    name: 'smartSymbols',
+    addInputRules() {
+      return SYMBOLS.map(
+        ([from, to]) =>
+          new InputRule({
+            find: new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} $`),
+            handler: ({ state, range }) => {
+              if (!enabled()) return null;
+              const $from = state.doc.resolve(range.from);
+              if ($from.parent.type.name === 'codeBlock' || state.schema.marks.code?.isInSet($from.marks())) return null;
+              state.tr.insertText(`${to} `, range.from, range.to);
+            },
+          }),
+      );
+    },
+  });
+}
+
+// Markdown habits inside lists: "- " on a line that is already a bullet does nothing (no "- - "),
+// and "[ ] " / "[x] " at the start of a list item turns the list into a checklist.
+const listHabits = Extension.create({
+  name: 'listHabits',
+  priority: 1000, // before the default list rules
+  addInputRules() {
+    const editor = this.editor;
+    const inList = (state, range, type) => {
+      const $from = state.doc.resolve(range.from);
+      for (let d = $from.depth; d > 0; d--) {
+        const node = $from.node(d);
+        if (node.type.name === 'listItem' || node.type.name === 'taskItem') {
+          const list = $from.node(d - 1);
+          return !type || list.type.name === type;
+        }
+      }
+      return false;
+    };
+    return [
+      new InputRule({
+        find: /^\s*([-+*])\s$/,
+        handler: ({ state, range }) => {
+          if (!inList(state, range, 'bulletList')) return null;
+          state.tr.delete(range.from, range.to);
+        },
+      }),
+      new InputRule({
+        find: /^\s*\[([ xX])?\]\s$/,
+        handler: ({ state, range, match }) => {
+          if (!inList(state, range) || inList(state, range, 'taskList')) return null;
+          state.tr.delete(range.from, range.to);
+          // Then, as its own step: only this line becomes a checklist item, like Apple Notes (not the whole list).
+          const checked = /x/i.test(match[1] || '');
+          setTimeout(() => {
+            const c = editor.chain().focus().liftListItem('listItem').toggleTaskList();
+            if (checked) c.updateAttributes('taskItem', { checked: true });
+            c.run();
+          });
+        },
+      }),
+    ];
+  },
+});
+
+// [12:34] timestamps are shown as small chips; clicking one replays the recording from there.
+const TS = /\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]/g;
+const timestampChips = Extension.create({
+  name: 'timestampChips',
+  addProseMirrorPlugins() {
+    const build = (doc) => {
+      const decos = [];
+      doc.descendants((node, pos) => {
+        if (!node.isText) return;
+        for (const m of node.text.matchAll(TS)) decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: 'ts-chip', 'data-ts': m[0].slice(1, -1) }));
+      });
+      return DecorationSet.create(doc, decos);
+    };
+    return [
+      new Plugin({
+        key: new PluginKey('timestampChips'),
+        state: { init: (_, { doc }) => build(doc), apply: (tr, old) => (tr.docChanged ? build(tr.doc) : old) },
+        props: { decorations(state) {
+          return this.getState(state);
+        } },
+      }),
+    ];
+  },
+});
+
+/**
+ * Create the editor inside `mount`. Returns an adapter that the rest of the app uses like the old
+ * text box: `value` (Markdown) can be read and set, plus helpers for selections and inserting blocks.
+ */
+export function createRichEditor(mount, { placeholder = '', onChange, onSelectionChange, onMathClick, keys = {}, getSettings }) {
+  let mdCache = null;
+  let silent = 0;
+  const editor = new Editor({
+    element: mount,
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+        link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
+      }),
+      Markdown.configure({ indentation: { style: 'space', size: 2 } }),
+      TextStyleKit.configure({ lineHeight: false }),
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      Highlight.configure({ multicolor: true }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      TableKit.configure({ table: { resizable: false } }),
+      Subscript,
+      Superscript,
+      Placeholder.configure({ placeholder }),
+      CharacterCount,
+      Mathematics.configure({
+        katexOptions: { throwOnError: false },
+        inlineOptions: { onClick: (node, pos) => onMathClick?.(node, pos, 'inline') },
+        blockOptions: { onClick: (node, pos) => onMathClick?.(node, pos, 'block') },
+      }),
+      timestampChips,
+      listHabits,
+      smartSymbols(() => getSettings().smartSymbols),
+      Extension.create({
+        name: 'appKeys',
+        addKeyboardShortcuts() {
+          const out = {};
+          // A handler returns false to let the editor handle the key as usual.
+          for (const [combo, fn] of Object.entries(keys)) out[combo] = () => fn() !== false;
+          return out;
+        },
+      }),
+    ],
+    editorProps: { attributes: { class: 'rich', spellcheck: 'true' } },
+    onUpdate: () => {
+      mdCache = null;
+      if (!silent) onChange?.();
+    },
+    onSelectionUpdate: () => onSelectionChange?.(),
+  });
+
+  const markdown = () => {
+    if (mdCache === null) mdCache = cleanMarkdown(editor.getMarkdown());
+    return mdCache;
+  };
+
+  const setMarkdown = (md) => {
+    silent++;
+    editor.commands.setContent(md || '', { contentType: 'markdown', emitUpdate: false });
+    migrateMathStrings(editor);
+    silent--;
+    mdCache = null;
+  };
+
+  const api = {
+    editor,
+    get value() {
+      return markdown();
+    },
+    set value(md) {
+      setMarkdown(md);
+    },
+    get html() {
+      return editor.getHTML();
+    },
+    /** Load a lecture: rich HTML when it still matches the saved Markdown, otherwise the Markdown. */
+    load({ html, md }) {
+      silent++;
+      if (html) editor.commands.setContent(html, { emitUpdate: false });
+      else editor.commands.setContent(md || '', { contentType: 'markdown', emitUpdate: false });
+      migrateMathStrings(editor);
+      editor.commands.setTextSelection(editor.state.doc.content.size);
+      silent--;
+      mdCache = null;
+    },
+    focus(opts = {}) {
+      editor.commands.focus(opts.at ?? null, { scrollIntoView: !opts.preventScroll });
+    },
+    get hasFocus() {
+      return editor.isFocused;
+    },
+    get words() {
+      return editor.storage.characterCount.words();
+    },
+    selection() {
+      return api.selectedText();
+    },
+    selectedText() {
+      const { from, to } = editor.state.selection;
+      return editor.state.doc.textBetween(from, to, '\n');
+    },
+    /** Text of the paragraph / list item the cursor is in. */
+    currentLine() {
+      const $from = editor.state.selection.$from;
+      return $from.parent.textContent;
+    },
+    /** All text from the start of the note up to the cursor. */
+    textBeforeCursor() {
+      return editor.state.doc.textBetween(0, editor.state.selection.from, '\n');
+    },
+    /** Text of the block just above the cursor's block. */
+    previousBlockText() {
+      const { $from } = editor.state.selection;
+      const before = editor.state.doc.textBetween(0, $from.start(), '\n').split('\n').reverse();
+      return before.find((l) => l.trim()) || '';
+    },
+    getSelection() {
+      const { from, to } = editor.state.selection;
+      return { from, to };
+    },
+    setSelection({ from, to }) {
+      const max = editor.state.doc.content.size;
+      editor.commands.setTextSelection({ from: Math.min(from, max), to: Math.min(to ?? from, max) });
+    },
+    /** Insert Markdown as new block(s) after the block the cursor is in (keeps your place). */
+    insertBlock(md) {
+      const { $from } = editor.state.selection;
+      const depth = Math.max(1, $from.depth > 0 ? 1 : 0);
+      const pos = $from.depth ? $from.after(depth) : editor.state.doc.content.size;
+      editor.chain().insertContentAt(pos, md.trim(), { contentType: 'markdown' }).run();
+      migrateMathStrings(editor);
+    },
+    /** Add Markdown at the very end of the note. */
+    appendBlock(md) {
+      editor.chain().insertContentAt(editor.state.doc.content.size, md.trim(), { contentType: 'markdown' }).run();
+      migrateMathStrings(editor);
+      editor.commands.setTextSelection(editor.state.doc.content.size);
+      editor.commands.scrollIntoView();
+    },
+    /** Add or remove a marker such as "⭐ " at the start of the current paragraph or list item. */
+    togglePrefix(prefix) {
+      const { $from } = editor.state.selection;
+      const start = $from.start();
+      const text = $from.parent.textContent;
+      const markers = ['⭐ ', '❓ ', '📌 '];
+      const existing = markers.find((m) => text.startsWith(m));
+      const chain = editor.chain().focus();
+      if (existing) chain.deleteRange({ from: start, to: start + existing.length });
+      if (existing !== prefix) chain.insertContentAt(start, prefix);
+      chain.run();
+    },
+    /** Add text at the end of the current paragraph and put the cursor after it. */
+    appendToBlock(text) {
+      const { $from } = editor.state.selection;
+      const end = $from.end();
+      editor.chain().focus().insertContentAt(end, text).setTextSelection(end + text.length).run();
+    },
+    /** Insert plain text at the cursor. */
+    insertText(text) {
+      editor.chain().focus().insertContent(text).run();
+    },
+    /** Find the n-th occurrence of `q` (case-insensitive) and select it. */
+    findAndSelect(q, nth = 0) {
+      const needle = q.toLowerCase();
+      let seen = 0;
+      let hit = null;
+      editor.state.doc.descendants((node, pos) => {
+        if (hit || !node.isText) return !hit;
+        const t = node.text.toLowerCase();
+        let i = t.indexOf(needle);
+        while (i >= 0 && !hit) {
+          if (seen++ === nth) hit = { from: pos + i, to: pos + i + q.length };
+          i = t.indexOf(needle, i + 1);
+        }
+        return true;
+      });
+      if (!hit) return false;
+      editor.chain().focus().setTextSelection(hit).scrollIntoView().run();
+      return true;
+    },
+    /** Remove the characters just before the cursor (used by the "/" menu). */
+    deleteBefore(n) {
+      const { from } = editor.state.selection;
+      editor.chain().deleteRange({ from: Math.max(0, from - n), to: from }).run();
+    },
+    coordsAtCursor() {
+      return editor.view.coordsAtPos(editor.state.selection.from);
+    },
+    get scrollTop() {
+      return mount.scrollTop;
+    },
+    set scrollTop(v) {
+      mount.scrollTop = v;
+    },
+    get scrollHeight() {
+      return mount.scrollHeight;
+    },
+    addEventListener: (...a) => mount.addEventListener(...a),
+    get dom() {
+      return editor.view.dom;
+    },
+  };
+  return api;
+}
+
+/** Plain characters instead of HTML entities, so search, flashcards and the AI read "5 > 3" as written. */
+function cleanMarkdown(md) {
+  return md
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;(?![a-z/!])/gi, '<')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
