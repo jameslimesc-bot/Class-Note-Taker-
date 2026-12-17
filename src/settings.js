@@ -32,7 +32,8 @@ export const DEFAULTS = {
   sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
   aiNotesEvery: 30, // seconds between AI live-note updates
-  liveModel: 'claude-haiku-5-5', // AI live notes and live summaries: frequent, so fast and cheap by default
+  liveModel: 'claude-haiku-5-5',
+  quickModel: '', // '' = the main model; a faster one makes Quick answers in class snappier // AI live notes and live summaries: frequent, so fast and cheap by default
   aiNotesDetail: 'brief', // brief | balanced | detailed: how much the AI live notes say
   recColor: '', // the Record button's colour ('' = red)
   accentColor: '', // the app's accent colour ('' = blue)

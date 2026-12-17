@@ -1003,3 +1003,6 @@ button.primary:active:not(:disabled) { transform: scale(0.96); }
 .clean-row { gap: 12px; }
 label.btn { cursor: pointer; background: var(--fill-2); border-radius: 8px; padding: 6px 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; transition: background 0.12s; }
 label.btn:hover { background: var(--fill); }
+
+.msg.user .q-time { display: flex; width: fit-content; margin: 4px 0 -2px auto; padding: 1px 7px; font-size: 11px; gap: 4px; background: rgba(255,255,255,.18); color: inherit; border-radius: 999px; }
+.msg.user .q-time:hover { background: rgba(255,255,255,.3); }

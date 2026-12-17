@@ -204,6 +204,14 @@ export function wire() {
     } else if (e.key === 'Escape') {
       e.preventDefault();
       els.editor.focus();
+    } else if (e.key === 'ArrowUp' && !els.askInput.value) {
+      // Up in an empty box brings back the last question, to fix or resend it.
+      const last = [...(S.note?.chat || [])].reverse().find((m) => m.role === 'user');
+      if (last) {
+        e.preventDefault();
+        els.askInput.value = last.display;
+        autoGrow();
+      }
     }
   });
   $('#selChip button').onclick = () => setAskSelection('');

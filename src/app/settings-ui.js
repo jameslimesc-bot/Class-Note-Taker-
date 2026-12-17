@@ -91,6 +91,7 @@ export function settingsDialog(section) {
             <label>Anthropic API key <small>Stored only in this browser. Get one at console.anthropic.com.</small>
               <div class="row"><input type="password" name="anthropicKey" value="${esc(s.anthropicKey)}" placeholder="sk-ant-…" style="flex:1" autocomplete="off" /><button type="button" id="testKeyBtn">Test</button></div></label>
             <label>Model for answers and study tools<select name="model">${MODELS.map((m) => opt(m.id, m.label, s.model)).join('')}</select></label>
+            <label>Model for Quick answers <small>Quick is the in-class style. A faster model answers sooner; Deep answers and study tools always use the model above.</small><select name="quickModel"><option value="" ${s.quickModel ? '' : 'selected'}>Same as above</option>${MODELS.map((m) => opt(m.id, m.label, s.quickModel || '-')).join('')}</select></label>
             <label>Model for live notes while recording <small>Runs every ~30 seconds, so a fast, cheap model is best. Haiku costs a small fraction of Opus.</small><select name="liveModel">${MODELS.map((m) => opt(m.id, m.label, s.liveModel || s.model)).join('')}</select></label>
           </div>
           <div class="set-card">
@@ -235,6 +236,7 @@ export function settingsDialog(section) {
       anthropicKey: f.get('anthropicKey').trim(),
       model: f.get('model'),
       liveModel: f.get('liveModel'),
+      quickModel: f.get('quickModel') || '',
       fullContextChars: Number(f.get('fullContextChars')) || 0,
       transcriptMinutes: Number(f.get('transcriptMinutes')) || 10,
       googleClientId: f.get('googleClientId').trim(),

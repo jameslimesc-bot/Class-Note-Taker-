@@ -8,7 +8,9 @@ import * as drive from '../drive.js';
 import { logEvent } from '../diag.js';
 import { $, $$, S, editor, els, h } from '../main.js';
 import { toast } from './util.js';
-import { persistNote, saveNow } from './lectures.js';
+import { elapsed, persistNote, saveNow } from './lectures.js';
+import { jumpToTranscript, micOn } from './transcript.js';
+import { fmtClock } from './util.js';
 import { linkFolder, renderSources, viewSource } from './sources.js';
 import { cardEditor } from './flashcards.js';
 import { askMode } from './dialogs.js';
@@ -37,7 +39,10 @@ export function renderChat() {
 }
 export function messageEl(m) {
   if (m.role === 'user') {
-    return h(`<div class="msg user">${m.selection ? `<span class="sel">“${esc(m.selection.slice(0, 140))}”</span>` : ''}${esc(m.display)}</div>`);
+    const el = h(`<div class="msg user">${m.selection ? `<span class="sel">“${esc(m.selection.slice(0, 140))}”</span>` : ''}${esc(m.display)}${m.clock ? `<button class="q-time" title="Asked at ${esc(m.clock)} in the lecture: show the transcript and play the recording from just before">${icon('play', 10)} ${esc(m.clock)}</button>` : ''}</div>`);
+    const t = $('.q-time', el);
+    if (t) t.onclick = () => jumpToTranscript({ at: (m.at || Date.now()) - 20000, clock: m.clock });
+    return el;
   }
   if (m.role === 'error') return h(`<div class="msg error">${esc(m.display)}</div>`);
   const el = h(`<div class="msg assistant"><div class="md body"></div><div class="actions">
@@ -192,7 +197,10 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
   setAskSelection('');
   switchTab('ask');
   if (!note.chat.length) els.chat.innerHTML = '';
-  els.chat.appendChild(messageEl({ role: 'user', display: question, selection }));
+  // When the lecture is being recorded, remember the moment the question was asked.
+  const recording = micOn() && note.transcript.length;
+  const clock = recording || note.classResumedAt ? fmtClock(Math.max(0, elapsed())) : '';
+  els.chat.appendChild(messageEl({ role: 'user', display: question, selection, clock, at: Date.now() }));
   const live = h(`<div class="msg assistant"><div class="md body"></div><div class="status-line">Reading your sources…</div></div>`);
   els.chat.appendChild(live);
   els.chat.scrollTop = els.chat.scrollHeight;
@@ -214,6 +222,7 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
       aiMode: askMode(),
       sketch: sketchOverride ?? (getSettings().viewMode === 'draw' ? await sketchImage() : null),
       drive: driveForChat(),
+      interim: recording ? $('#interim')?.textContent || '' : '',
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
         cancelAnimationFrame(raf);
@@ -235,6 +244,7 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
       note.chat = [];
       toast('Started a fresh conversation (the earlier one could not be continued). Your old messages are kept in the note backup.', { ms: 7000 });
     }
+    if (clock) res.userMsg.clock = clock;
     note.chat.push(res.userMsg, res.assistantMsg);
     if (getSettings().webSearch && webState.unavailable && !S.webWarned) {
       S.webWarned = true;

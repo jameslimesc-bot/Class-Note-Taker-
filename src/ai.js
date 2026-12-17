@@ -1,7 +1,7 @@
 // Everything that talks to Claude: grounded Q&A with citations, lecture tools, flashcards.
 import Anthropic from '@anthropic-ai/sdk';
 import { getSettings } from './settings.js';
-import { Index, sourceChars } from './retrieval.js';
+import { Index, sourceChars, tokenize } from './retrieval.js';
 
 const FALLBACK_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 
@@ -68,13 +68,12 @@ const imageBlock = (dataUrl) => {
 };
 
 /** Remove web-search blocks from an earlier answer when this request has no search tool (e.g. after switching to Closed). */
-function withoutWeb(content) {
-  if (!Array.isArray(content)) return content;
-  const out = content
-    .filter((b) => b.type !== 'server_tool_use' && b.type !== 'tool_use' && !/_tool_result$/.test(b.type || ''))
-    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type !== 'search_result_location' || /^drive:/.test(c.source || '')) ? { type: 'text', text: b.text } : b));
-  return out.some((b) => b.type === 'text' && b.text?.trim()) ? out : [{ type: 'text', text: '(answer)' }];
+/** An earlier answer as plain text for replaying (citation markers and tool steps removed). */
+function plainAnswer(m) {
+  const text = Array.isArray(m.api) ? m.api.filter((b) => b.type === 'text').map((b) => b.text).join('') : '';
+  return (text || m.display || '(answer)').replace(/⟦\d+⟧/g, '').trim() || '(answer)';
 }
+
 
 // ---------- Building the source context ----------
 
@@ -156,9 +155,90 @@ function retrievedBlocks(sources, query, focusIds = [], { citations = true, k = 
   return { blocks, map };
 }
 
-function liveContext({ note, transcript, selection }) {
+const fmtLine = (t) => `[${t.clock}] ${t.text}`;
+const LECTURE_WORDS = new Set('lecturer lecture professor prof teacher she he they say said saying talk talked talking mention mentioned explain explained discuss discussed cover covered class today earlier before just now minute minutes part bit thing stuff tell told mean meant'.split(' ').map((w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w)));
+const linesChars = (lines) => lines.reduce((a, t) => a + t.text.length + 10, 0);
+
+/**
+ * The parts of the lecture transcript worth sending with a request.
+ * - A short lecture goes in whole.
+ * - Otherwise: the last few minutes of the lecture (counted back from its LAST line, so it also works
+ *   after class), plus the earlier passages that best match the question.
+ * `budget` is in characters; `whole` sends as much of the lecture as fits (one-shot study tools).
+ */
+export function transcriptContext(transcript, { query = '', minutes = getSettings().transcriptMinutes, budget = 24000, whole = false } = {}) {
+  const lines = (transcript || []).filter((t) => t.text?.trim());
+  if (!lines.length) return '';
+  const total = linesChars(lines);
+  if (total <= (whole ? Math.max(budget, 120000) : budget)) {
+    return `<lecture_transcript span="the whole lecture so far" lines="${lines.length}">\n${lines.map(fmtLine).join('\n')}\n</lecture_transcript>`;
+  }
+  if (whole) {
+    // Too long even for a study tool: keep the start and the end, trim the middle evenly.
+    const keep = Math.floor(lines.length * (120000 / total));
+    const step = lines.length / keep;
+    const picked = Array.from({ length: keep }, (_, i) => lines[Math.floor(i * step)]);
+    return `<lecture_transcript span="the whole lecture, thinned evenly to fit" lines="${picked.length} of ${lines.length}">\n${picked.map(fmtLine).join('\n')}\n</lecture_transcript>`;
+  }
+  const lastAt = lines[lines.length - 1].at;
+  const cutoff = lastAt - minutes * 60000;
+  let recent = lines.filter((t) => t.at >= cutoff);
+  while (recent.length > 1 && linesChars(recent) > budget * 0.6) recent = recent.slice(1);
+  const earlier = lines.slice(0, lines.length - recent.length);
   const parts = [];
-  const minutes = getSettings().transcriptMinutes;
+  // Words about the lecture itself ("what did the lecturer say about…") say nothing about the topic.
+  const q = new Set(tokenize(query).filter((w) => !LECTURE_WORDS.has(w)));
+  if (q.size && earlier.length) {
+    // Score ~1-minute passages by how many question words they contain (rarer words count more).
+    const groups = [];
+    for (let i = 0; i < earlier.length; ) {
+      const g = [earlier[i]];
+      let j = i + 1;
+      while (j < earlier.length && earlier[j].at - earlier[i].at < 60000 && g.length < 12) g.push(earlier[j++]);
+      groups.push(g);
+      i = j;
+    }
+    const df = new Map();
+    const toks = groups.map((g) => new Set(tokenize(g.map((t) => t.text).join(' '))));
+    for (const set of toks) for (const w of set) if (q.has(w)) df.set(w, (df.get(w) || 0) + 1);
+    const scored = groups
+      .map((g, i) => ({ g, i, sc: [...toks[i]].reduce((a, w) => a + (q.has(w) ? Math.log(1 + groups.length / df.get(w)) : 0), 0) }))
+      .filter((x) => x.sc > 0)
+      .sort((a, b) => b.sc - a.sc);
+    // Keep only clear matches: a passage scoring under half of the best one is probably noise.
+    const top = scored[0]?.sc || 0;
+    scored.splice(0, scored.length, ...scored.filter((x) => x.sc >= top * 0.5));
+    let room = budget - linesChars(recent);
+    const picked = [];
+    for (const x of scored) {
+      // include the neighbouring passage too, so the answer has the lead-up
+      for (const k of [x.i - 1, x.i, x.i + 1]) {
+        if (k < 0 || k >= groups.length || picked.includes(k)) continue;
+        const c = linesChars(groups[k]);
+        if (c > room) continue;
+        picked.push(k);
+        room -= c;
+      }
+      if (room < 800 || picked.length >= 12) break;
+    }
+    if (picked.length) {
+      picked.sort((a, b) => a - b);
+      let out = '';
+      let prev = -2;
+      for (const k of picked) {
+        if (k !== prev + 1) out += '…\n';
+        out += groups[k].map(fmtLine).join('\n') + '\n';
+        prev = k;
+      }
+      parts.push(`<earlier_in_lecture note="passages from earlier in this lecture that match the question; '…' marks skipped parts">\n${out.trim()}\n</earlier_in_lecture>`);
+    }
+  }
+  parts.push(`<lecture_transcript span="the last ${minutes} minutes of the lecture"${earlier.length ? ` note="the lecture started earlier, at ${lines[0].clock}"` : ''}>\n${recent.map(fmtLine).join('\n')}\n</lecture_transcript>`);
+  return parts.join('\n');
+}
+
+function liveContext({ note, transcript, selection, query = '', interim = '', whole = false, recentOnly = false }) {
+  const parts = [];
   if (note?.content?.trim()) {
     const c = note.content;
     parts.push(`<my_notes title="${(note.title || 'Untitled').replace(/"/g, "'")}">\n${c.length > 8000 ? '…' + c.slice(-8000) : c}\n</my_notes>`);
@@ -167,11 +247,9 @@ function liveContext({ note, transcript, selection }) {
     const c = note.aiNotes;
     parts.push(`<ai_live_notes note="written live from the transcript, possibly edited by the student">\n${c.length > 6000 ? '…' + c.slice(-6000) : c}\n</ai_live_notes>`);
   }
-  if (transcript?.length) {
-    const cutoff = Date.now() - minutes * 60000;
-    const recent = transcript.filter((t) => t.at >= cutoff);
-    if (recent.length) parts.push(`<lecture_transcript last_minutes="${minutes}">\n${recent.map((t) => `[${t.clock}] ${t.text}`).join('\n')}\n</lecture_transcript>`);
-  }
+  const tr = transcriptContext(transcript, { query, whole, budget: recentOnly ? 8000 : 24000 });
+  if (tr) parts.push(tr);
+  if (interim?.trim()) parts.push(`<being_said_now note="the lecturer's words right now, not yet final">\n${interim.trim()}\n</being_said_now>`);
   if (selection?.trim()) parts.push(`<highlighted_text>\n${selection.trim()}\n</highlighted_text>`);
   return parts.length ? `<live_context>\n${parts.join('\n')}\n</live_context>` : '';
 }
@@ -426,13 +504,17 @@ async function runDriveTool(drive, name, input) {
  * Ask a question in the lecture's chat thread.
  * thread: [{role, api (content sent/received), display}] persisted on the note.
  */
-export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, drive, onUpdate, signal }) {
+export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, drive, interim = '', onUpdate, signal }) {
   const s = getSettings();
   style = style || s.answerStyle;
   const mode = contextMode(sources);
   const messages = [];
   let sourceMap = {};
-  const history = thread.filter((m) => m.api);
+  // Earlier turns are replayed lean: just the question (and highlighted text) and the answer's text.
+  // Their old notes/transcript snapshots and source passages are left out: the newest turn carries
+  // fresh ones, and this keeps long conversations fast and cheap. Only the last 20 messages are kept.
+  const history = thread.filter((m) => m.api && (m.role === 'user' || m.role === 'assistant')).slice(-20);
+  if (history[0]?.role === 'assistant') history.shift();
   const web = webTool(aiMode);
 
   // Full mode: every source goes at the very start of the thread (stable bytes → cache hits).
@@ -445,11 +527,10 @@ export async function ask({ course, sources, note, transcript, thread, question,
 
   history.forEach((m, i) => {
     if (m.role === 'user') {
-      let content = m.api;
-      if (i === 0 && full) content = [...full.blocks, ...content.filter((b) => b.type !== 'search_result')];
+      let content = [block(`${m.selection ? `<highlighted_text>\n${m.selection}\n</highlighted_text>\n` : ''}Question: ${m.display}`)];
+      if (i === 0 && full) content = [...full.blocks, ...content];
       messages.push({ role: 'user', content });
-      Object.assign(sourceMap, m.sourceMap || {});
-    } else messages.push({ role: 'assistant', content: withoutWeb(m.api) });
+    } else messages.push({ role: 'assistant', content: [block(plainAnswer(m))] });
   });
 
   const turn = [];
@@ -461,7 +542,8 @@ export async function ask({ course, sources, note, transcript, thread, question,
     turnMap = r.map;
     Object.assign(sourceMap, r.map);
   }
-  const live = liveContext({ note, transcript, selection });
+  const prevQ = [...thread].reverse().find((m) => m.role === 'user')?.display || '';
+  const live = liveContext({ note, transcript, selection, interim, query: `${question} ${selection || ''} ${/^(it|that|this|why|how|and|so|what about)\b/i.test(question) ? prevQ : ''}` });
   if (live) turn.push(block(live));
   const focusNames = focusIds.map((id) => sources.find((x) => x.id === id)?.name).filter(Boolean);
   if (focusNames.length) turn.push(block(`Today's lecture material: ${focusNames.join(', ')}.`));
@@ -481,7 +563,8 @@ export async function ask({ course, sources, note, transcript, thread, question,
   }
 
   const tools = [...(drive ? DRIVE_TOOLS : []), ...(web ? [web] : [])];
-  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: tools.length ? { tools } : {} });
+  const quickModel = style !== 'deep' && s.quickModel ? s.quickModel : undefined;
+  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: tools.length ? { tools } : {}, model: quickModel });
   const clientTools = drive ? { run: (name, input) => runDriveTool(drive, name, input) } : null;
   let result;
   let fresh = false;
@@ -559,7 +642,7 @@ export async function runTool({ tool, course, sources, note, transcript, focusId
   const ctx = mode === 'full' ? fullSourceBlocks(sources, { citations }) : retrievedBlocks(sources, query, focusIds, { citations, k: 30 });
   if (mode === 'full' && ctx.blocks.length) ctx.blocks[ctx.blocks.length - 1].cache_control = { type: 'ephemeral', ttl: '1h' };
   const content = [...ctx.blocks];
-  const live = liveContext({ note, transcript });
+  const live = liveContext({ note, transcript, whole: tool !== 'catchup', recentOnly: tool === 'catchup' });
   if (live) content.push(block(live));
   const focusNames = focusIds.map((id) => sources.find((x) => x.id === id)?.name).filter(Boolean);
   if (focusNames.length) content.push(block(`Today's lecture material: ${focusNames.join(', ')}.`));
