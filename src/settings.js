@@ -32,6 +32,11 @@ export const DEFAULTS = {
   sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
   aiNotesEvery: 30, // seconds between AI live-note updates
+  aiNotesDetail: 'brief', // brief | balanced | detailed: how much the AI live notes say
+  recColor: '', // the Record button's colour ('' = red)
+  accentColor: '', // the app's accent colour ('' = blue)
+  transcriptSize: 13.5, // transcript text size (px)
+  pageWidth: 'normal', // normal | wide | full: how wide the notes page is
   driveSync: false, // keep the whole library in Google Drive and sync it across devices
   driveSyncAudio: true, // include audio recordings in the sync
   aiNotesPlace: 'separate', // 'inline' = the AI writes into your notes page; 'separate' = its own AI notes page

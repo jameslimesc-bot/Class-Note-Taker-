@@ -8,7 +8,7 @@ import {
   RefreshCw, Columns2, Library, AudioLines, Brain, Check, Play, Palette, Type, BookMarked, Hash, CaseSensitive, Notebook,
   Folder, TriangleAlert, ExternalLink, Square, Globe, ChartColumn, Workflow, SquarePlus, WandSparkles, CloudOff, CloudAlert, CloudCheck,
   BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd, TableCellsMerge, TableCellsSplit, PanelTop,
-  UserPen, Combine,
+  UserPen, Combine, Eye, Monitor, Database, SlidersHorizontal, LayoutPanelLeft,
 } from 'lucide';
 
 const ICONS = {
@@ -27,6 +27,7 @@ const ICONS = {
   folder: Folder, warn: TriangleAlert, external: ExternalLink, stop: Square, globe: Globe,
   'row-above': BetweenHorizontalStart, 'row-below': BetweenHorizontalEnd, 'col-left': BetweenVerticalStart, 'col-right': BetweenVerticalEnd,
   'cells-merge': TableCellsMerge, 'cells-split': TableCellsSplit, 'header-row': PanelTop, mine: UserPen, combine: Combine,
+  eye: Eye, monitor: Monitor, database: Database, sliders: SlidersHorizontal, layout: LayoutPanelLeft,
 };
 
 const attr = (o) => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(' ');

@@ -69,9 +69,10 @@ const imageBlock = (dataUrl) => {
 /** Remove web-search blocks from an earlier answer when this request has no search tool (e.g. after switching to Closed). */
 function withoutWeb(content) {
   if (!Array.isArray(content)) return content;
-  return content
-    .filter((b) => b.type !== 'server_tool_use' && b.type !== 'web_search_tool_result')
-    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type === 'web_search_result_location') ? { type: 'text', text: b.text } : b));
+  const out = content
+    .filter((b) => b.type !== 'server_tool_use' && !/_tool_result$/.test(b.type || ''))
+    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type !== 'search_result_location') ? { type: 'text', text: b.text } : b));
+  return out.some((b) => b.type === 'text' && b.text?.trim()) ? out : [{ type: 'text', text: '(answer)' }];
 }
 
 // ---------- Building the source context ----------
@@ -328,6 +329,10 @@ function friendlyError(e) {
   if (e?.status === 429) return new Error('Rate limited by the API. Wait a few seconds and try again.');
   if (e?.status === 529 || e?.status >= 500) return new Error('The API is overloaded right now. Try again in a moment.');
   if (e instanceof TypeError || /fetch|network/i.test(e?.message || '')) return new Error('Network error: are you online?');
+  if (e?.status === 400 || e?.status === 403 || e?.status === 404) {
+    const why = e?.error?.error?.message || e?.error?.message || String(e?.message || '').replace(/^\d{3}\s*/, '');
+    return Object.assign(new Error(`The API refused this request (${e.status}): ${why}`), { status: e.status });
+  }
   return e instanceof Error ? e : new Error(String(e));
 }
 
@@ -360,7 +365,7 @@ export async function ask({ course, sources, note, transcript, thread, question,
       if (i === 0 && full) content = [...full.blocks, ...content.filter((b) => b.type !== 'search_result')];
       messages.push({ role: 'user', content });
       Object.assign(sourceMap, m.sourceMap || {});
-    } else messages.push({ role: 'assistant', content: web ? m.api : withoutWeb(m.api) });
+    } else messages.push({ role: 'assistant', content: withoutWeb(m.api) });
   });
 
   const turn = [];
@@ -392,7 +397,18 @@ export async function ask({ course, sources, note, transcript, thread, question,
   }
 
   const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: web ? { tools: [web] } : {} });
-  const result = await streamAnswer(params, sourceMap, { onUpdate, signal });
+  let result;
+  let fresh = false;
+  try {
+    result = await streamAnswer(params, sourceMap, { onUpdate, signal });
+  } catch (e) {
+    // The saved conversation can't be replayed (e.g. it was written by another model or feature set):
+    // answer this question on its own rather than failing every question in this lecture.
+    if (e.status !== 400 || messages.length < 2) throw e;
+    const only = isFirst || !full ? messages[messages.length - 1] : { role: 'user', content: [...full.blocks, ...messages[messages.length - 1].content] };
+    result = await streamAnswer({ ...params, messages: [only] }, sourceMap, { onUpdate, signal });
+    fresh = true;
+  }
 
   // Store what was sent (without the shared full-source blocks or cache markers) so the thread replays identically.
   const stored = turn.map((b) => {
@@ -403,6 +419,7 @@ export async function ask({ course, sources, note, transcript, thread, question,
     userMsg: { role: 'user', display: question, selection: selection || '', api: stored, sourceMap: turnMap, at: Date.now() },
     assistantMsg: { role: 'assistant', api: result.content, display: result.text, cites: result.cites, at: Date.now() },
     mode,
+    fresh,
   };
 }
 
@@ -558,7 +575,14 @@ export async function liveSummary({ course, sources, note, transcript, sinceAt, 
  * Write the next part of the lecture notes from the newest transcript lines.
  * Returns only the Markdown to append; the existing notes (including the student's edits) are never rewritten.
  */
-export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', inline = false, onUpdate, signal }) {
+/** How much the AI live notes say per update. */
+const NOTE_DETAIL = {
+  brief: `LENGTH: BRIEF. These notes must stay short and skimmable. Per update write at most about 5 bullets in total, each under ~14 words; capture only the main points, definitions, formulas and anything stressed as important. Skip examples, anecdotes, side remarks and detail unless they are essential. No diagram unless the lecture is literally drawing one. Add a new heading only when the topic clearly changes (at most one per update); otherwise continue under the current heading.`,
+  balanced: `LENGTH: BALANCED. Keep the notes concise: roughly 4 to 10 short bullets per update, one level of nesting at most, examples only when they make a point clearer. Add a new heading only when the topic clearly changes.`,
+  detailed: `LENGTH: DETAILED. Thorough notes: cover every point, with nested details, steps and examples.`,
+};
+
+export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', inline = false, detail = 'brief', onUpdate, signal }) {
   const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')}`;
   const ctx = sourceContext(sources, query, focusIds, { k: 8 });
   const content = [...ctx.blocks];
@@ -589,6 +613,9 @@ Format like excellent study notes, not a transcript:
 - Fix obvious speech-recognition errors using the course material and context.
 - Only note what the lecturer actually said.${aiMode === 'closed' ? '' : ' If one short clarification would really help, you may add it marked *(added)*.'}
 - The transcript IS the lecture, and the student decides what is relevant: always write notes on whatever is said, even when it has nothing to do with the course or its material. Never comment on whether the audio is the right lecture, on transcript quality or on relevance, and never add warnings or remarks addressed to the student.
+
+
+${NOTE_DETAIL[detail] || NOTE_DETAIL.brief}
 
 Only if the new transcript holds no real content at all (silence, a few stray words, pure filler), output exactly: (nothing new)`,
     ),

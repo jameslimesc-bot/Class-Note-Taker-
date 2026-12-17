@@ -48,10 +48,19 @@ export function textToSections(text) {
 }
 
 async function pdfToSections(buffer) {
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+  return pdfDoc(doc);
+}
+
+async function loadPdfjs() {
   const pdfjs = await import('pdfjs-dist');
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+  return pdfjs;
+}
+
+async function pdfDoc(doc) {
   const sections = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
@@ -152,4 +161,52 @@ export function canExtract(name = '', mimeType = '') {
     mimeType.includes('wordprocessingml') ||
     mimeType.includes('presentationml')
   );
+}
+
+/**
+ * Draw a PDF's pages into `box` as images, page by page (each page drawn when it scrolls into view).
+ * Works in every browser, unlike a built-in PDF viewer.
+ */
+export async function renderPdfInto(box, blob) {
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  box.innerHTML = '';
+  const width = () => Math.max(200, box.clientWidth - 24);
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const holder = document.createElement('div');
+    holder.className = 'pdf-page';
+    holder.dataset.page = String(i);
+    holder.style.aspectRatio = '0.77';
+    box.appendChild(holder);
+    pages.push(holder);
+  }
+  const drawn = new Map();
+  const draw = async (holder) => {
+    const n = Number(holder.dataset.page);
+    const w = width();
+    if (drawn.get(n) === w) return;
+    drawn.set(n, w);
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const scale = (w / base.width) * Math.min(2, window.devicePixelRatio || 1);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width);
+    c.height = Math.floor(vp.height);
+    c.style.width = `${w}px`;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    holder.style.aspectRatio = `${base.width} / ${base.height}`;
+    holder.replaceChildren(c);
+  };
+  const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && draw(e.target)), { root: box, rootMargin: '400px 0px' });
+  pages.forEach((p) => io.observe(p));
+  // Redraw sharper after the window is resized.
+  let t;
+  const ro = new ResizeObserver(() => {
+    clearTimeout(t);
+    t = setTimeout(() => pages.forEach((p) => p.getBoundingClientRect().bottom > 0 && p.firstChild && draw(p)), 250);
+  });
+  ro.observe(box);
+  return { pages: doc.numPages, stop: () => (io.disconnect(), ro.disconnect(), doc.destroy()) };
 }

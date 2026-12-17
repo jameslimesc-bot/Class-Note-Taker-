@@ -15,6 +15,7 @@
     <div id="app" class="app">
       <div class="side-scrim" id="sideScrim"></div>
       <aside id="sidebar" class="sidebar">
+        <div id="sideResizer" class="edge-resizer" title="Drag to resize (double-click to reset)"></div>
         <div class="side-top">
           <div class="course-row">
             <select id="courseSelect" aria-label="Course"></select>
@@ -212,6 +213,7 @@
           <div id="editor" class="editor-scroll"></div>
           <div id="preview" class="md preview"></div>
           <div id="aiPane" class="ai-pane">
+            <div id="splitResizer" class="edge-resizer left" title="Drag to give your notes or the AI notes more room (double-click for half and half)"></div>
             <div class="ai-bar">
               <b>AI notes</b>
               <button id="aiMoveIn" class="small" hidden title="Move what the AI wrote into your page earlier (blue-barred parts) over to this pane">Move AI parts here</button>
@@ -293,7 +295,7 @@
         </footer>
       </main>
 
-      <div id="panelResizer" class="resizer" title="Drag to resize"></div>
+      <div id="panelResizer" class="resizer" title="Drag to resize (double-click to reset)"></div>
 
       <aside id="panel" class="panel">
         <nav class="tabs seg" role="tablist">
@@ -352,6 +354,9 @@
             <label class="inline-check" title="While you record, the AI turns the newest part of the lecture into formatted notes and adds them to your notes page (blue bar on the left)"><input type="checkbox" id="aiAutoLecture" /> <i data-i="sparkles" data-size="14"></i> AI writes notes with me</label>
             <span id="aiRowStatus" class="muted"></span>
             <span class="grow"></span>
+            <select id="aiDetail" class="mini-select" title="How much the AI writes">
+              <option value="brief">Brief</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option>
+            </select>
             <button id="aiRowNow" class="small" title="Write up the newest part of the transcript now (Ctrl+Alt+I)">Write now</button>
           </div>
           <div id="lectureTop" class="lecture-top">
@@ -373,6 +378,10 @@
           </details>
           </div>
           <div id="lectureSplit" class="lecture-split" title="Drag to give the transcript more or less room (double-click to reset)"><span></span></div>
+          <div class="tr-tools">
+            <div class="tr-search"><i data-i="search" data-size="13"></i><input id="trSearch" type="search" placeholder="Search the transcript" autocomplete="off" /><button id="trSearchClear" class="icon-btn" hidden title="Clear"><i data-i="x" data-size="13"></i></button></div>
+            <span id="trHits" class="muted"></span><span class="grow"></span><span id="trCount" class="muted"></span>
+          </div>
           <div id="transcriptScroll" class="transcript-scroll">
             <p class="hint" id="speechHint"></p>
             <div id="transcript" class="transcript"></div>

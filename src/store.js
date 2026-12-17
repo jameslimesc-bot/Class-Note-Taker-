@@ -1,9 +1,10 @@
 // Tiny IndexedDB wrapper. All of your notes, sources and flashcards live in this browser.
 const DB_NAME = 'class-note-taker';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 // Stores included in the JSON backup. Audio recordings ('audio') are large blobs and are kept out of it.
 const STORES = ['courses', 'sources', 'notes', 'cards'];
-const ALL_STORES = [...STORES, 'audio'];
+// 'files' holds the original uploaded course files (for viewing them); kept out of the backup like audio.
+const ALL_STORES = [...STORES, 'audio', 'files'];
 
 let dbPromise;
 function db() {
@@ -20,8 +21,18 @@ function db() {
           }
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const d = req.result;
+        // A newer version of the app opened in another tab: let it upgrade the database.
+        d.onversionchange = () => d.close();
+        resolve(d);
+      };
       req.onerror = () => reject(req.error);
+      req.onblocked = () => {
+        try {
+          document.dispatchEvent(new CustomEvent('cnt-db-blocked'));
+        } catch {}
+      };
     });
   }
   return dbPromise;

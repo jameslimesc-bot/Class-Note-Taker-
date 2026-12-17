@@ -11,7 +11,7 @@ import { OnDeviceTranscriber, MODELS as STT_MODELS } from './ondevice.js';
 import { AudioRecorder, recordingSupported, openMic } from './recorder.js';
 import { InkCanvas, hasInk, fileToDataUrl } from './ink.js';
 import { sourceChars } from './retrieval.js';
-import { extractSections, canExtract, textToSections } from './extract.js';
+import { extractSections, canExtract, textToSections, renderPdfInto } from './extract.js';
 import * as drive from './drive.js';
 import { syncLibrary, lastSync, folderLink } from './sync.js';
 
@@ -176,10 +176,19 @@ function applyAppearance() {
     mono: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
   };
   document.documentElement.style.setProperty('--editor-font', fonts[s.editorFont] || fonts.sans);
-  try {
-    const w = localStorage.getItem('cnt-panel-w');
-    if (w) document.documentElement.style.setProperty('--panel-w', w);
-  } catch {}
+  document.documentElement.style.setProperty('--page-w', { normal: '760px', wide: '1000px', full: 'none' }[s.pageWidth] || '760px');
+  document.documentElement.style.setProperty('--tr-size', `${s.transcriptSize || 13.5}px`);
+  // Your colours: the Record button and the accent used for buttons, links and highlights.
+  const rs = document.documentElement.style;
+  if (s.recColor) rs.setProperty('--live', s.recColor);
+  else rs.removeProperty('--live');
+  if (s.accentColor) {
+    rs.setProperty('--accent', s.accentColor);
+    rs.setProperty('--accent-soft', `color-mix(in srgb, ${s.accentColor} ${dark ? 22 : 12}%, transparent)`);
+  } else {
+    rs.removeProperty('--accent');
+    rs.removeProperty('--accent-soft');
+  }
   els.app.classList.toggle('focus', !!s.focusMode);
   els.app.classList.toggle('no-panel', !!s.panelHidden);
   $('#panelToggle').classList.toggle('on', !s.panelHidden);
@@ -825,6 +834,9 @@ function startTranscriber(note, engine) {
     onFinal: (text, meta = {}) => {
       if (t !== S.transcriber && !(t && !S.transcriber)) return; // a replaced engine: ignore
       const start = meta.startedAt || Date.now() - 3000;
+      const last = note.transcript[note.transcript.length - 1];
+      const norm = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+      if (last && Date.now() - last.at < 20000 && (norm(last.text) === norm(text) || (norm(text).length > 24 && norm(last.text).endsWith(norm(text))))) return;
       note.transcript.push({ at: Date.now(), start, clock: fmtClock(Math.max(0, elapsed() - (Date.now() - start))), text });
       persistNote();
       if (S.note === note) appendTranscriptLine(note.transcript[note.transcript.length - 1]);
@@ -918,31 +930,83 @@ function renderMicState(on) {
   $('#micBtn2').textContent = on ? 'Stop' : 'Record and transcribe';
 }
 
+/** Tidy a speech-recognition phrase for reading: capital first letter, no stutters ("the the"), end punctuation. */
+function tidyPhrase(text) {
+  let s = String(text || '').replace(/\s+/g, ' ').trim().replace(/\b(\w+)(?: \1\b)+/gi, '$1');
+  if (!s) return s;
+  if (/^en/i.test(getSettings().speechLang || 'en')) s = s.replace(/\bi\b/g, 'I').replace(/\bi'(m|ve|ll|d)\b/g, "I'$1");
+  s = s[0].toUpperCase() + s.slice(1);
+  if (!/[.?!…:;,]$/.test(s)) s += '.';
+  return s;
+}
+
+// The transcript reads as paragraphs: phrases that follow each other closely share one paragraph and one time.
+const PARA = { gap: 12000, chars: 520, span: 80000 };
+
 function appendTranscriptLine(t) {
   const box = $('#transcript');
   box.querySelector('p.muted')?.remove();
   $('#speechHint').hidden = true;
   const sc = $('#transcriptScroll');
   const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
-  const line = h(`<div class="line" title="Click to add to notes"><button class="ts" title="Play from here">${esc(t.clock)}</button><span>${esc(t.text)}</span></div>`);
-  line.onclick = (e) => {
-    if (e.target.closest('.ts')) {
+  const when = t.start || t.at;
+  let p = box.lastElementChild?.classList.contains('para') ? box.lastElementChild : null;
+  if (p && (when - p._last > PARA.gap || p._chars > PARA.chars || when - p._first > PARA.span)) p = null;
+  if (!p) {
+    p = h(`<div class="para"><button class="ts" title="Play the recording from here">${esc(t.clock)}</button><p></p></div>`);
+    p._first = when;
+    p._chars = 0;
+    $('.ts', p).onclick = () => {
       if (!playWall(t.start ? t.start - 1500 : t.at - 6000)) toast('No recording covers this moment.');
-      return;
-    }
-    editor.insertBlock(`> [${t.clock}] ${t.text}`);
+    };
+    box.appendChild(p);
+  }
+  p._last = t.at;
+  p._chars += t.text.length;
+  const ph = h(`<span class="ph" title="${esc(t.clock)} · click to add this to your notes">${esc(tidyPhrase(t.text))}</span>`);
+  ph.onclick = () => {
+    if (String(getSelection() || '').trim()) return; // selecting text to copy, not adding
+    editor.insertBlock(`> [${t.clock}] ${tidyPhrase(t.text)}`);
+    ph.classList.add('added');
     toast('Added to notes');
   };
-  box.appendChild(line);
+  p.lastElementChild.append(ph, ' ');
+  box._words = (box._words || 0) + countWords(t.text);
+  $('#trCount').textContent = `${box._words.toLocaleString()} words`;
+  if (S.trQuery) markTranscriptHits();
   if (nearBottom) sc.scrollTop = sc.scrollHeight;
   else $('#toLatest').hidden = false;
 }
 function renderTranscript() {
   $('#transcript').innerHTML = '';
-  $('#speechHint').textContent = `Press Record to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a line to add it to your notes, or its time to replay the audio from there.`;
+  $('#transcript')._words = 0;
+  $('#trCount').textContent = '';
+  $('#speechHint').textContent = `Press Record to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a sentence to add it to your notes, or a time to replay the audio from there.`;
   (S.note?.transcript || []).forEach(appendTranscriptLine);
   $('#speechHint').hidden = !!S.note?.transcript?.length;
   if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
+  markTranscriptHits();
+}
+function countWords(s) {
+  return (String(s).match(/\S+/g) || []).length;
+}
+
+/** Search the transcript: show only the paragraphs that mention the words, highlighted. */
+function markTranscriptHits() {
+  const q = (S.trQuery || '').trim().toLowerCase();
+  let hits = 0;
+  for (const p of $$('#transcript .para')) {
+    let any = false;
+    for (const ph of $$('.ph', p)) {
+      const hit = !!q && ph.textContent.toLowerCase().includes(q);
+      ph.classList.toggle('hit', hit);
+      if (hit) (any = true), hits++;
+    }
+    p.hidden = !!q && !any;
+  }
+  const info = $('#trHits');
+  info.textContent = q ? (hits ? `${hits} found` : 'Not found') : '';
+  $('#trSearchClear').hidden = !q;
 }
 
 // ---------- Ask (chat) ----------
@@ -1119,13 +1183,20 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
     });
     cancelAnimationFrame(raf);
     note.chat = note.chat.filter((m) => m.role !== 'error');
+    if (res.fresh) {
+      // The old thread couldn't be continued: start a new one from this question.
+      note.chatArchive = [...(note.chatArchive || []), ...note.chat];
+      note.chat = [];
+      toast('Started a fresh conversation (the earlier one could not be continued). Your old messages are kept in the note backup.', { ms: 7000 });
+    }
     note.chat.push(res.userMsg, res.assistantMsg);
     if (getSettings().webSearch && webState.unavailable && !S.webWarned) {
       S.webWarned = true;
       toast("Web search isn't switched on for your Anthropic account, so this answer was written without it. An admin can turn on web search in the Anthropic Console (organization settings).", { ms: 10000 });
     }
     await persistNote();
-    if (S.note === note) {
+    if (S.note === note && res.fresh) renderChat();
+    else if (S.note === note) {
       live.replaceWith(messageEl(res.assistantMsg));
       els.chat.scrollTop = els.chat.scrollHeight;
     }
@@ -1134,6 +1205,8 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
     live.remove();
     if (!e.aborted) {
       els.chat.appendChild(messageEl({ role: 'error', display: e.message }));
+      if (note.chat.length) els.chat.appendChild(h(`<div class="msg error-help">If this keeps happening, <button class="link" data-newchat>start a new chat</button>.</div>`));
+      $('[data-newchat]', els.chat)?.addEventListener('click', () => $('#newChatBtn').click());
       els.chat.scrollTop = els.chat.scrollHeight;
     } else toast('Stopped');
   } finally {
@@ -1321,6 +1394,7 @@ function renderSources() {
           <span class="name" data-view="${s.id}" title="${esc((s.path || '') + s.name)}">${s.path ? `<span class="path">${esc(s.path)}</span>` : ''}${esc(s.name)}</span>
           ${s.error ? `<span class="warn" title="${esc(s.error)}">${icon('warn', 14)}</span>` : ''}
           <span class="size">${s.sections?.length ? kChars(sourceChars(s)) : 'no text'}</span>
+          <button class="icon-btn" data-view="${s.id}" title="View this source in a window">${icon('eye', 14)}</button>
           <button class="icon-btn" data-del="${s.id}" title="Remove">${icon('x', 14)}</button>
         </div>`,
           )
@@ -1378,7 +1452,9 @@ function renderSources() {
       const s = S.sources.find((x) => x.id === del.dataset.del);
       if (!confirm(`Remove "${s.name}" from this course?${s.origin === 'drive' ? ' (It will come back on the next sync unless you remove it from the Drive folder.)' : ''}`)) return;
       await store.del('sources', s.id);
+      store.del('files', s.id).catch(() => {});
       S.sources = S.sources.filter((x) => x.id !== s.id);
+      if (S.srcWin?.id === s.id) closeSourceWindow();
       renderSources();
     }
   };
@@ -1429,6 +1505,8 @@ async function addFiles(items) {
           error: sections.length ? '' : 'No text found (scanned PDF or image-only file?)',
         };
         await store.put('sources', src);
+        // The file itself, so it can be viewed as it looks (PDF pages, images). Skipped if storage is full.
+        if (file.size < 60e6) await store.put('files', { id: src.id, courseId: course.id, name: file.name, type: file.type, blob: file }).catch(() => {});
         if (S.course === course) S.sources = S.sources.filter((s) => s.id !== src.id).concat(src);
         added++;
       } catch (e) {
@@ -1492,20 +1570,92 @@ function pasteSource() {
   };
 }
 
-function viewSource(src, highlight = '') {
+/**
+ * Show a source in a floating window you can move and resize while you keep writing.
+ * Uploaded PDFs and images show as they look; Drive files use Drive's preview; everything else as text.
+ * `highlight` (a cited passage) opens the text view scrolled to that passage.
+ */
+async function viewSource(src, highlight = '') {
   if (!src) return;
   els.citePop.hidden = true;
-  openModal(
-    `<h2><span>${esc(src.name)}</span><button class="icon-btn" data-close>${icon('x')}</button></h2>
-     ${src.link ? `<a href="${esc(src.link)}" target="_blank" rel="noopener">Open original in Google Drive ↗</a>` : ''}
-     <div class="source-view">${(src.sections || [])
-       .map((s) => `${s.label ? `<span class="sec-label">${esc(s.label)}</span>` : ''}${esc(s.text)}`)
-       .join('\n\n') || '<p class="muted">No text could be extracted from this file.</p>'}</div>`,
-    { wide: true },
-  );
+  closeSourceWindow();
+  const rec = src.origin === 'upload' ? await store.get('files', src.id).catch(() => null) : null;
+  const type = rec?.type || src.mimeType || '';
+  const name = src.name || '';
+  const isPdf = /pdf/i.test(type) || /\.pdf$/i.test(name);
+  const isImg = /^image\//.test(type);
+  const url = rec?.blob ? URL.createObjectURL(rec.blob) : '';
+  const drivePreview = src.driveId ? `https://drive.google.com/file/d/${encodeURIComponent(src.driveId)}/preview` : '';
+  const original = url && (isPdf || isImg) ? (isPdf ? `<div class="pdf-pages"><p class="muted">Loading the PDF…</p></div>` : `<img src="${url}" alt="${esc(name)}" />`) : drivePreview ? `<iframe src="${drivePreview}" title="${esc(name)}" allow="autoplay"></iframe>` : '';
+  const text = (src.sections || []).map((x) => `${x.label ? `<span class="sec-label">${esc(x.label)}</span>` : ''}${esc(x.text)}`).join('\n\n');
+  const win = h(`<div class="src-win" role="dialog" aria-label="${esc(name)}">
+    <div class="src-win-head">
+      <span class="src-win-title" title="${esc((src.path || '') + name)}">${icon('file', 14)} ${esc(name)}</span>
+      <div class="seg small" id="srcWinSeg">
+        <button data-sv="orig" ${original ? '' : 'disabled title="Only the text is available for this file. Re-add it from your computer to see it as it looks."'}>Original</button>
+        <button data-sv="text">Text</button>
+      </div>
+      ${url ? `<a class="icon-btn" href="${url}" target="_blank" rel="noopener" title="Open in a new tab">${icon('external', 14)}</a>` : src.link ? `<a class="icon-btn" href="${esc(src.link)}" target="_blank" rel="noopener" title="Open in Google Drive">${icon('external', 14)}</a>` : ''}
+      <button class="icon-btn" data-sw="max" title="Bigger / smaller">${icon('focus', 14)}</button>
+      <button class="icon-btn" data-sw="close" title="Close (Esc)">${icon('x', 14)}</button>
+    </div>
+    <div class="src-win-body">
+      <div class="src-orig">${original}</div>
+      <div class="source-view src-text">${text || '<p class="muted">No text could be extracted from this file.</p>'}</div>
+    </div>
+  </div>`);
+  document.body.appendChild(win);
+  S.srcWin = { id: src.id, el: win, url };
+  if (url && isPdf) {
+    renderPdfInto($('.pdf-pages', win), rec.blob)
+      .then((r) => (S.srcWin?.el === win ? (S.srcWin.stop = r.stop) : r.stop()))
+      .catch((e) => ($('.pdf-pages', win).innerHTML = `<p class="muted">This PDF couldn't be shown (${esc(e.message)}). <a href="${url}" target="_blank" rel="noopener">Open it in a new tab</a>.</p>`));
+  }
+  // Where and how big it was last time.
+  try {
+    const g = JSON.parse(localStorage.getItem('cnt-src-win') || 'null');
+    if (g) Object.assign(win.style, { left: `${Math.min(g.x, innerWidth - 120)}px`, top: `${Math.min(Math.max(0, g.y), innerHeight - 60)}px`, width: `${g.w}px`, height: `${g.h}px` });
+  } catch {}
+  const show = (v) => {
+    win.dataset.view = v;
+    $$('#srcWinSeg button', win).forEach((x) => x.classList.toggle('active', x.dataset.sv === v));
+  };
+  show(original && !highlight ? 'orig' : 'text');
+  $$('#srcWinSeg button', win).forEach((x) => (x.onclick = () => show(x.dataset.sv)));
+  win.querySelector('[data-sw=close]').onclick = closeSourceWindow;
+  win.querySelector('[data-sw=max]').onclick = () => win.classList.toggle('max');
+  const save = () => {
+    if (win.classList.contains('max')) return;
+    const r = win.getBoundingClientRect();
+    try { localStorage.setItem('cnt-src-win', JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) })); } catch {}
+  };
+  new ResizeObserver(save).observe(win);
+  // Drag by the title bar.
+  const head = $('.src-win-head', win);
+  head.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, a') || win.classList.contains('max')) return;
+    e.preventDefault();
+    head.setPointerCapture(e.pointerId);
+    const r = win.getBoundingClientRect();
+    const dx = e.clientX - r.left;
+    const dy = e.clientY - r.top;
+    document.body.classList.add('dragging-win');
+    const move = (ev) => {
+      win.style.left = `${Math.min(Math.max(ev.clientX - dx, 60 - r.width), innerWidth - 60)}px`;
+      win.style.top = `${Math.min(Math.max(ev.clientY - dy, 0), innerHeight - 40)}px`;
+      win.style.right = 'auto';
+      win.style.bottom = 'auto';
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', () => {
+      head.removeEventListener('pointermove', move);
+      document.body.classList.remove('dragging-win');
+      save();
+    }, { once: true });
+  });
   if (highlight) {
     const needle = highlight.replace(/^\[[^\]\n]+\]\n/, '').trim().slice(0, 160);
-    const view = $('.source-view', els.modalBody);
+    const view = $('.src-text', win);
     const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
     const probe = needle.slice(0, 60);
     while (walker.nextNode()) {
@@ -1523,6 +1673,18 @@ function viewSource(src, highlight = '') {
     }
   }
 }
+function closeSourceWindow() {
+  if (!S.srcWin) return;
+  S.srcWin.el.remove();
+  try { S.srcWin.stop?.(); } catch {}
+  const u = S.srcWin.url;
+  S.srcWin = null;
+  if (u) URL.revokeObjectURL(u);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.srcWin && !els.modal.open && !document.activeElement?.closest?.('.rich, textarea, input, select')) closeSourceWindow();
+});
+document.addEventListener('cnt-db-blocked', () => toast('The app is also open in another tab with an older version. Close that tab so this one can finish updating.', { ms: 15000 }));
 
 async function syncDrive() {
   if (S.syncing) return;
@@ -1753,71 +1915,203 @@ els.modal.addEventListener('click', (e) => {
 
 // ---------- Settings ----------
 
-function settingsDialog() {
+// Settings: a section list on the left, one section at a time on the right. Every change saves at once.
+const SETTING_SECTIONS = [
+  ['assistant', 'sparkles', 'Assistant'],
+  ['recording', 'mic', 'Recording & transcript'],
+  ['ainotes', 'notebook', 'AI notes'],
+  ['look', 'palette', 'Appearance & layout'],
+  ['writing', 'pencil', 'Writing'],
+  ['drive', 'cloud', 'Google Drive'],
+  ['data', 'database', 'Your data'],
+];
+const REC_COLORS = [
+  ['', 'Red (default)', '#ff3b30'],
+  ['#ff9500', 'Orange'],
+  ['#ffcc00', 'Yellow'],
+  ['#34c759', 'Green'],
+  ['#00c7be', 'Teal'],
+  ['#0a84ff', 'Blue'],
+  ['#5e5ce6', 'Indigo'],
+  ['#af52de', 'Purple'],
+  ['#ff2d55', 'Pink'],
+  ['#8e8e93', 'Graphite'],
+];
+const ACCENT_COLORS = [
+  ['', 'Blue (default)', '#0071e3'],
+  ['#5e5ce6', 'Indigo'],
+  ['#af52de', 'Purple'],
+  ['#ff2d55', 'Pink'],
+  ['#ff3b30', 'Red'],
+  ['#ff9500', 'Orange'],
+  ['#28a745', 'Green'],
+  ['#00a3a3', 'Teal'],
+  ['#6e6e73', 'Graphite'],
+];
+
+function settingsDialog(section) {
   const s = getSettings();
-  openModal(`
-    <h2>Settings <button class="icon-btn" data-close>${icon('x')}</button></h2>
-    <form class="form" id="settingsForm">
-      <fieldset><legend>Assistant (Claude)</legend>
-        <label>Anthropic API key <small>Stored only in this browser. Get one at console.anthropic.com.</small>
-          <div class="row"><input type="password" name="anthropicKey" value="${esc(s.anthropicKey)}" placeholder="sk-ant-…" style="flex:1" autocomplete="off" /><button type="button" id="testKeyBtn">Test</button></div></label>
-        <label>Model<select name="model">${MODELS.map((m) => `<option value="${m.id}" ${m.id === s.model ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
-        <label>Send all sources when the course has fewer than <small>characters (~4 characters per token). Bigger courses use smart search per question.</small>
-          <input type="number" name="fullContextChars" min="0" step="50000" value="${s.fullContextChars}" /></label>
-        <label>Transcript the assistant sees <small>minutes of recent lecture transcript included with each question</small>
-          <input type="number" name="transcriptMinutes" min="1" max="120" value="${s.transcriptMinutes}" /></label>
-        <label>Default mode for new courses <small>Closed = course material only · Open = plus general knowledge. Each course can override this.</small>
-          <select name="aiMode">${Object.entries(AI_MODES).map(([k, m]) => `<option value="${k}" ${s.aiMode === k ? 'selected' : ''}>${m.label} – ${m.hint}</option>`).join('')}</select></label>
-        <label class="check"><input type="checkbox" name="webSearch" ${s.webSearch ? 'checked' : ''} /> In Open mode, let the assistant search the web (web sources are cited and linked; small extra cost per search)</label>
-      </fieldset>
-      <fieldset><legend>Lecture capture</legend>
-        <label class="check"><input type="checkbox" name="recordWithClass" ${s.recordWithClass ? 'checked' : ''} /> Record also starts the recording and live transcript (off = timer only, with a separate microphone button)</label>
-        <label class="check"><input type="checkbox" name="recordAudio" ${s.recordAudio ? 'checked' : ''} ${recordingSupported ? '' : 'disabled'} /> Record lecture audio when recording starts (saved on this device, replay from any timestamp)</label>
-        <label class="check"><input type="checkbox" name="aiNotesAuto" ${s.aiNotesAuto ? 'checked' : ''} /> AI notes: write formatted notes from the transcript as the lecture happens</label>
-        <label>Where the AI notes go <small>One page: the AI adds to your own notes (marked with a thin blue bar), filling in what you missed. Separate: the AI writes its own page, next to yours.</small>
-          <select name="aiNotesPlace"><option value="inline" ${s.aiNotesPlace !== 'separate' ? 'selected' : ''}>Into my notes (one page)</option><option value="separate" ${s.aiNotesPlace === 'separate' ? 'selected' : ''}>A separate AI notes page</option></select></label>
-        <label>Update the AI live notes every <small>seconds (shorter = more real-time, more requests)</small>
-          <input type="number" name="aiNotesEvery" min="20" max="600" step="5" value="${s.aiNotesEvery}" /></label>
-        <label>Live transcription engine <small>Auto uses Chrome/Edge's built-in speech service where it works and the on-device engine everywhere else (Safari, Firefox, Brave, Arc, iPad…), switching automatically if the built-in one fails.</small>
-          <select name="sttEngine">
-            <option value="auto" ${(s.sttEngine || 'auto') === 'auto' ? 'selected' : ''}>Auto (recommended)</option>
-            <option value="ondevice" ${s.sttEngine === 'ondevice' ? 'selected' : ''}>On-device (Whisper, any browser, private, a few seconds behind)</option>
-            <option value="browser" ${s.sttEngine === 'browser' ? 'selected' : ''} ${speechSupported ? '' : 'disabled'}>Browser speech service (Chrome / Edge only, fastest)</option>
-          </select></label>
-        <label>On-device model <small>Downloaded once, then works offline. Bigger = more accurate but slower.</small>
-          <select name="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => `<option value="${k}" ${(s.sttModel || 'base') === k ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
-        <label>Live AI summary every <small>minutes while recording (0 = only when I press Summarize now)</small>
-          <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" /></label>
-        <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
-      </fieldset>
-      <fieldset><legend>Google Drive</legend>
-        <label>OAuth Client ID <small>One-time setup, about 5 minutes. See README → "Google Drive setup". This page's address must be listed as an authorized JavaScript origin: <code>${esc(location.origin)}</code></small>
-          <input type="text" name="googleClientId" value="${esc(s.googleClientId)}" placeholder="1234-abc.apps.googleusercontent.com" /></label>
-        <label class="check"><input type="checkbox" name="driveAutoSave" ${s.driveAutoSave ? 'checked' : ''} /> Keep notes I've saved to Drive updated automatically (every minute while I type)</label>
-        <div class="row"><button type="button" id="driveConnectBtn">${drive.isConnected() ? '✓ Connected' : 'Connect Google Drive'}</button></div>
-        <label class="check"><input type="checkbox" name="driveSync" ${s.driveSync ? 'checked' : ''} /> <span><b>Keep my library in my Google Drive</b> and sync it across my devices: courses, lectures (with pictures and drawings), course files and flashcards, in <i>Class Notes/App library</i>. Your API key and settings stay on each device.</span></label>
-        <label class="check"><input type="checkbox" name="driveSyncAudio" ${s.driveSyncAudio !== false ? 'checked' : ''} /> Include audio recordings (uses more Drive space)</label>
-        <div class="row"><button type="button" id="libSyncNow">Sync now</button><span class="hint" id="libSyncInfo">${lastSync() ? `Last synced ${ago(lastSync())}.` : 'Not synced yet.'}${folderLink() ? ` <a href="${folderLink()}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</span></div>
-      </fieldset>
-      <fieldset><legend>Writing</legend>
-        <div class="row">
-          <label>Theme<select name="theme">${['auto', 'light', 'dark'].map((t) => `<option ${t === s.theme ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-          <label>Font<select name="editorFont">${['sans', 'serif', 'mono'].map((t) => `<option ${t === s.editorFont ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-          <label>Size<input type="number" name="fontSize" min="12" max="26" value="${s.fontSize}" style="width:80px" /></label>
-        </div>
-        <label class="check"><input type="checkbox" name="smartSymbols" ${s.smartSymbols ? 'checked' : ''} /> Smart symbols (-> becomes →, != becomes ≠, >= becomes ≥ …)</label>
-        <label class="check"><input type="checkbox" name="autoTimestamp" ${s.autoTimestamp ? 'checked' : ''} /> Timestamp every new paragraph automatically</label>
-        <label>Transcription language<input type="text" name="speechLang" value="${esc(s.speechLang)}" placeholder="en-US, en-GB, el-GR, fr-FR…" /></label>
-        <label class="check"><input type="checkbox" name="penOnly" ${s.penOnly ? 'checked' : ''} /> Drawing: pen-only mode (fingers scroll, only a stylus draws)</label>
-        <div class="row"><label>Focus timer<input type="number" name="pomodoroWork" min="5" max="120" value="${s.pomodoroWork}" style="width:80px" /></label><label>Break<input type="number" name="pomodoroBreak" min="1" max="60" value="${s.pomodoroBreak}" style="width:80px" /></label><span class="muted" style="align-self:flex-end">minutes</span></div>
-      </fieldset>
-      <fieldset><legend>Your data</legend>
-        <p class="hint">Everything is stored in this browser. Export a backup regularly, or save notes to Google Drive.</p>
-        <div class="row"><button type="button" id="exportBtn">Export backup</button><label class="drop-zone" style="padding:6px 12px">Import backup<input type="file" id="importInput" accept=".json" hidden /></label></div>
-      </fieldset>
-      <div class="modal-foot"><button type="button" data-close>Cancel</button><button class="primary">Save settings</button></div>
-    </form>`);
+  const sec = section || S.settingsSec || 'assistant';
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label)}</option>`;
+  const sw = (name, on, title, hint = '', attrs = '') => `<label class="sw-row"><span class="sw-text"><b>${title}</b>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="switch" name="${name}" ${on ? 'checked' : ''} ${attrs} /></label>`;
+  const swatches = (name, list, cur) => {
+    const known = list.some(([v]) => v === (cur || ''));
+    return `<div class="swatches" role="radiogroup">${list
+      .map(([v, label, shown]) => `<label class="swatch" title="${esc(label)}"><input type="radio" name="${name}" value="${v}" ${v === (cur || '') ? 'checked' : ''} /><span style="background:${shown || v}"></span></label>`)
+      .join('')}<label class="swatch custom" title="Any colour"><input type="radio" name="${name}" value="custom" ${known ? '' : 'checked'} /><input type="color" name="${name}Custom" value="${known ? '#888888' : esc(cur)}" /></label></div>`;
+  };
+  const seg = (name, list, cur) => `<div class="seg set-seg">${list.map(([v, label]) => `<label><input type="radio" name="${name}" value="${v}" ${String(v) === String(cur) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}</div>`;
+
+  openModal(
+    `<div class="settings">
+      <nav class="set-nav">
+        <h2>Settings</h2>
+        <input type="search" id="setSearch" placeholder="Find a setting" autocomplete="off" />
+        ${SETTING_SECTIONS.map(([id, ic, label]) => `<button type="button" data-sec="${id}">${icon(ic, 15)}<span>${label}</span></button>`).join('')}
+        <span class="grow"></span>
+        <span class="set-saved muted" id="setSaved">Changes save automatically</span>
+      </nav>
+      <form class="form set-body" id="settingsForm" autocomplete="off">
+        <button type="button" class="icon-btn set-close" data-close title="Close (Esc)">${icon('x')}</button>
+
+        <section data-sec="assistant"><h3>Assistant</h3>
+          <div class="set-card">
+            <label>Anthropic API key <small>Stored only in this browser. Get one at console.anthropic.com.</small>
+              <div class="row"><input type="password" name="anthropicKey" value="${esc(s.anthropicKey)}" placeholder="sk-ant-…" style="flex:1" autocomplete="off" /><button type="button" id="testKeyBtn">Test</button></div></label>
+            <label>Model<select name="model">${MODELS.map((m) => opt(m.id, m.label, s.model)).join('')}</select></label>
+          </div>
+          <div class="set-card">
+            <label>Default mode for new courses <small>Each course can override this.</small>
+              ${seg('aiMode', Object.entries(AI_MODES).map(([k, m]) => [k, `${m.label}<small>${m.hint}</small>`]), s.aiMode)}</label>
+            ${sw('webSearch', s.webSearch, 'Web search', 'The assistant can look things up online and cite the pages (small extra cost per search). Also the globe button in the Assistant.')}
+          </div>
+          <div class="set-card">
+            <label>Lecture transcript the assistant sees <small>Minutes of the most recent transcript sent with each question.</small>
+              <input type="number" name="transcriptMinutes" min="1" max="120" value="${s.transcriptMinutes}" class="num" /></label>
+            <label>Send every source when the course has fewer than <small>Characters (about 4 per token). Bigger courses use a smart search for each question.</small>
+              <input type="number" name="fullContextChars" min="0" step="50000" value="${s.fullContextChars}" class="num wide" /></label>
+          </div>
+        </section>
+
+        <section data-sec="recording"><h3>Recording &amp; transcript</h3>
+          <div class="set-card">
+            ${sw('recordWithClass', s.recordWithClass, 'Record starts the live transcript', 'Off: the Record button only runs the timer, with a separate microphone button.')}
+            ${sw('recordAudio', s.recordAudio, 'Save the lecture audio', 'Kept on this device so you can replay from any timestamp.', recordingSupported ? '' : 'disabled')}
+          </div>
+          <div class="set-card">
+            <label>Transcription engine <small>Auto uses Chrome/Edge's speech service where it works and the on-device engine elsewhere, switching if one fails.</small>
+              <select name="sttEngine">${opt('auto', 'Auto (recommended)', s.sttEngine || 'auto')}${opt('ondevice', 'On-device (Whisper: any browser, private, a few seconds behind)', s.sttEngine)}<option value="browser" ${s.sttEngine === 'browser' ? 'selected' : ''} ${speechSupported ? '' : 'disabled'}>Browser speech service (Chrome / Edge, fastest)</option></select></label>
+            <label>On-device model <small>Downloaded once, then works offline. Bigger is more accurate but slower.</small>
+              <select name="sttModel">${Object.entries(STT_MODELS).map(([k, m]) => opt(k, m.label, s.sttModel || 'base')).join('')}</select></label>
+            <label>Language<input type="text" name="speechLang" value="${esc(s.speechLang)}" placeholder="en-US, en-GB, el-GR, fr-FR…" class="num wide" /></label>
+          </div>
+          <p class="hint">Only record where you're allowed to: check your school's and lecturer's rules on recording.</p>
+        </section>
+
+        <section data-sec="ainotes"><h3>AI notes</h3>
+          <div class="set-card">
+            ${sw('aiNotesAuto', s.aiNotesAuto, 'The AI writes notes while you record', 'Formatted notes from the transcript as the lecture happens.')}
+            <label>How much the AI writes
+              ${seg('aiNotesDetail', [['brief', 'Brief<small>Main points only</small>'], ['balanced', 'Balanced<small>Points and key details</small>'], ['detailed', 'Detailed<small>Everything said</small>']], s.aiNotesDetail || 'brief')}</label>
+            <label>Where they go
+              ${seg('aiNotesPlace', [['separate', 'Their own pane<small>Split view, next to yours</small>'], ['inline', 'Into my notes<small>Marked with a blue bar</small>']], s.aiNotesPlace === 'inline' ? 'inline' : 'separate')}</label>
+            <label>Update every <small>Seconds. Shorter is more real-time but makes more requests.</small>
+              <span class="row"><input type="range" name="aiNotesEvery" min="20" max="180" step="5" value="${s.aiNotesEvery}" /><output id="aiEveryOut">${s.aiNotesEvery}s</output></span></label>
+          </div>
+          <div class="set-card">
+            <label>Live summary every <small>Minutes while recording (0 = only when you press Summarize).</small>
+              <input type="number" name="liveSummaryMinutes" min="0" max="60" value="${s.liveSummaryMinutes}" class="num" /></label>
+          </div>
+        </section>
+
+        <section data-sec="look"><h3>Appearance &amp; layout</h3>
+          <div class="set-card">
+            <label>Theme ${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</label>
+            <label>Record button colour ${swatches('recColor', REC_COLORS, s.recColor)}</label>
+            <label>Accent colour <small>Buttons, links and highlights.</small> ${swatches('accentColor', ACCENT_COLORS, s.accentColor)}</label>
+          </div>
+          <div class="set-card">
+            <label>Notes font ${seg('editorFont', [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']], s.editorFont)}</label>
+            <label>Notes text size <span class="row"><input type="range" name="fontSize" min="12" max="26" value="${s.fontSize}" /><output id="fontOut">${s.fontSize}px</output></span></label>
+            <label>Page width ${seg('pageWidth', [['normal', 'Normal'], ['wide', 'Wide'], ['full', 'Full width']], s.pageWidth || 'normal')}</label>
+            <label>Transcript text size <span class="row"><input type="range" name="transcriptSize" min="11" max="20" step="0.5" value="${s.transcriptSize || 13.5}" /><output id="trOut">${s.transcriptSize || 13.5}px</output></span></label>
+          </div>
+          <div class="set-card">
+            <div class="sw-row"><span class="sw-text"><b>Pane sizes</b><small>Drag the edges of the sidebar, the assistant panel, the split view and the Lecture tab to resize them. Double-click an edge to reset it.</small></span><button type="button" id="resetLayoutBtn">Reset all</button></div>
+          </div>
+        </section>
+
+        <section data-sec="writing"><h3>Writing</h3>
+          <div class="set-card">
+            ${sw('smartSymbols', s.smartSymbols, 'Smart symbols', '-&gt; becomes →, != becomes ≠, &gt;= becomes ≥ …')}
+            ${sw('autoTimestamp', s.autoTimestamp, 'Timestamp every new paragraph')}
+            ${sw('penOnly', s.penOnly, 'Drawing: pen only', 'Fingers scroll; only a stylus draws.')}
+          </div>
+          <div class="set-card">
+            <div class="row"><label>Focus timer <small>minutes</small><input type="number" name="pomodoroWork" min="5" max="120" value="${s.pomodoroWork}" class="num" /></label><label>Break <small>minutes</small><input type="number" name="pomodoroBreak" min="1" max="60" value="${s.pomodoroBreak}" class="num" /></label></div>
+          </div>
+        </section>
+
+        <section data-sec="drive"><h3>Google Drive</h3>
+          <div class="set-card">
+            <label>OAuth Client ID <small>One-time setup, about 5 minutes (README → "Google Drive setup"). This address must be an authorized JavaScript origin: <code>${esc(location.origin)}</code></small>
+              <input type="text" name="googleClientId" value="${esc(s.googleClientId)}" placeholder="1234-abc.apps.googleusercontent.com" /></label>
+            <div class="row"><button type="button" id="driveConnectBtn">${drive.isConnected() ? '✓ Connected' : 'Connect Google Drive'}</button></div>
+          </div>
+          <div class="set-card">
+            ${sw('driveAutoSave', s.driveAutoSave, 'Keep notes saved to Drive up to date', 'Every minute while you type.')}
+            ${sw('driveSync', s.driveSync, 'Keep my library in Google Drive', 'Syncs courses, lectures, course files and flashcards across your devices (Class Notes/App library). Your API key and settings stay on each device.')}
+            ${sw('driveSyncAudio', s.driveSyncAudio !== false, 'Include audio recordings', 'Uses more Drive space.')}
+            <div class="row"><button type="button" id="libSyncNow">Sync now</button><span class="hint" id="libSyncInfo">${lastSync() ? `Last synced ${ago(lastSync())}.` : 'Not synced yet.'}${folderLink() ? ` <a href="${folderLink()}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</span></div>
+          </div>
+        </section>
+
+        <section data-sec="data"><h3>Your data</h3>
+          <div class="set-card">
+            <p class="hint" style="margin:0">Everything is stored in this browser. Export a backup regularly, or save notes to Google Drive.</p>
+            <div class="row"><button type="button" id="exportBtn">${icon('download', 14)} Export backup</button><label class="btn">${icon('folder', 14)} Import backup<input type="file" id="importInput" accept=".json" hidden /></label></div>
+          </div>
+        </section>
+        <p class="hint set-nohit" hidden>No setting matches.</p>
+      </form>
+    </div>`,
+    { wide: true },
+  );
+  els.modal.classList.add('settings-modal');
   const form = $('#settingsForm');
+  const box = $('.settings', els.modalBody);
+  const showSec = (id) => {
+    S.settingsSec = id;
+    box.classList.remove('searching');
+    $$('.set-card, .set-card > *', box).forEach((x) => (x.hidden = false));
+    $('.set-nohit', box).hidden = true;
+    $$('.set-nav [data-sec]', box).forEach((b) => b.classList.toggle('active', b.dataset.sec === id));
+    $$('.set-body > section', box).forEach((x) => (x.hidden = x.dataset.sec !== id));
+    $('.set-body', box).scrollTop = 0;
+  };
+  showSec(sec);
+  $$('.set-nav [data-sec]', box).forEach((b) => (b.onclick = () => ((($('#setSearch').value = '')), showSec(b.dataset.sec))));
+  // Find a setting: show every section, only the matching rows.
+  $('#setSearch').oninput = (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    if (!q) return showSec(S.settingsSec);
+    box.classList.add('searching');
+    let any = false;
+    $$('.set-body > section', box).forEach((x) => {
+      let hit = 0;
+      $$('.set-card > label, .set-card > .sw-row, .set-card > .row, .set-card > div', x).forEach((row) => {
+        const m = row.textContent.toLowerCase().includes(q);
+        row.hidden = !m;
+        hit += m;
+      });
+      x.hidden = !hit;
+      $$('.set-card', x).forEach((c) => (c.hidden = ![...c.children].some((r) => !r.hidden)));
+      any ||= !!hit;
+    });
+    $('.set-nohit', box).hidden = any;
+  };
+
+  const pick = (f, name) => (f.get(name) === 'custom' ? f.get(`${name}Custom`) : f.get(name) || '');
   const read = () => {
     const f = new FormData(form);
     return {
@@ -1837,34 +2131,74 @@ function settingsDialog() {
       speechLang: f.get('speechLang').trim() || 'en-US',
       aiMode: f.get('aiMode'),
       webSearch: f.get('webSearch') === 'on',
-      recordAudio: f.get('recordAudio') === 'on',
+      recordAudio: f.get('recordAudio') === 'on' || (!recordingSupported && getSettings().recordAudio),
       liveSummaryMinutes: Math.max(0, Number(f.get('liveSummaryMinutes')) || 0),
       aiNotesAuto: f.get('aiNotesAuto') === 'on',
-      aiNotesPlace: f.get('aiNotesPlace') === 'separate' ? 'separate' : 'inline',
+      aiNotesPlace: f.get('aiNotesPlace') === 'inline' ? 'inline' : 'separate',
+      aiNotesDetail: f.get('aiNotesDetail') || 'brief',
       recordWithClass: f.get('recordWithClass') === 'on',
       sttEngine: f.get('sttEngine'),
       sttModel: f.get('sttModel'),
-      aiNotesEvery: Math.max(20, Number(f.get('aiNotesEvery')) || 45),
+      aiNotesEvery: Math.max(20, Number(f.get('aiNotesEvery')) || 30),
       penOnly: f.get('penOnly') === 'on',
       pomodoroWork: Number(f.get('pomodoroWork')) || 25,
       pomodoroBreak: Number(f.get('pomodoroBreak')) || 5,
+      recColor: pick(f, 'recColor'),
+      accentColor: pick(f, 'accentColor'),
+      pageWidth: f.get('pageWidth') || 'normal',
+      transcriptSize: Number(f.get('transcriptSize')) || 13.5,
     };
   };
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    setSettings(read());
+  let timer;
+  const apply = () => {
+    const before = getSettings();
+    const next = read();
+    setSettings(next);
     applyAppearance();
     renderInkBar();
     renderLive();
     renderAiNotes();
     renderSetup();
     renderTimer();
+    renderMode();
+    renderAiRow();
     pomo.render();
     ink.redraw();
-    closeModal();
     renderSources();
     if (!S.note?.chat.length) renderChat();
-    toast('Settings saved');
+    if (before.aiNotesPlace !== next.aiNotesPlace) renderAiPlace?.();
+    const saved = $('#setSaved');
+    if (saved) {
+      saved.textContent = '✓ Saved';
+      saved.classList.add('ok');
+      clearTimeout(S.savedT);
+      S.savedT = setTimeout(() => saved.isConnected && ((saved.textContent = 'Changes save automatically'), saved.classList.remove('ok')), 1500);
+    }
+  };
+  const later = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(apply, ms);
+  };
+  form.addEventListener('input', (e) => {
+    if (e.target.name === 'aiNotesEvery') $('#aiEveryOut').textContent = `${e.target.value}s`;
+    if (e.target.name === 'fontSize') $('#fontOut').textContent = `${e.target.value}px`;
+    if (e.target.name === 'transcriptSize') $('#trOut').textContent = `${e.target.value}px`;
+    // Picking a custom colour selects the custom swatch.
+    if (/Custom$/.test(e.target.name)) $(`input[name=${e.target.name.replace(/Custom$/, '')}][value=custom]`, form).checked = true;
+    later(e.target.type === 'text' || e.target.type === 'password' || e.target.type === 'number' ? 600 : 80);
+  });
+  form.addEventListener('change', () => later(50));
+  form.onsubmit = (e) => (e.preventDefault(), apply());
+  els.modal.addEventListener('close', () => {
+    clearTimeout(timer);
+    els.modal.classList.remove('settings-modal');
+  }, { once: true });
+  // Save anything still pending when the dialog closes.
+  $$('[data-close]', els.modalBody).forEach((b) => b.addEventListener('click', () => timer && apply(), { capture: true }));
+
+  $('#resetLayoutBtn').onclick = () => {
+    resetLayout();
+    toast('Pane sizes reset');
   };
   $('#testKeyBtn').onclick = async (e) => {
     setSettings({ anthropicKey: read().anthropicKey, model: read().model });
@@ -2176,7 +2510,7 @@ function welcome() {
 function setupSteps() {
   const s = getSettings();
   return [
-    { done: !!s.anthropicKey, label: 'Add your Anthropic API key', run: settingsDialog },
+    { done: !!s.anthropicKey, label: 'Add your Anthropic API key', run: () => settingsDialog() },
     { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material (Drive or files)', run: () => switchTab('sources') },
     { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class', run: () => toast('Press Record at the top when the lecture starts.', { ms: 5000 }) },
     { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something (Ctrl+K)', run: focusAsk },
@@ -2771,6 +3105,8 @@ function renderAiRow() {
     text = words < 15 ? `listening… (${words} new words)` : wait ? `next update in ${wait}s` : 'updating…';
   }
   st.textContent = text;
+  st.title = text;
+  $('#aiDetail').value = s.aiNotesDetail || 'brief';
   st.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
   $('#aiRowNow').disabled = !!S.aiBusy || !fresh.length;
 }
@@ -2807,6 +3143,7 @@ async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite
       existing: inline ? (S.note === note ? els.editor.value : note.content) : rewrite ? '' : note.aiNotes || '',
       inline,
       fresh,
+      detail: rewrite ? 'balanced' : getSettings().aiNotesDetail,
       focusIds: note.focusIds,
       aiMode: aiMode(),
       signal: S.aiAbort.signal,
@@ -2965,10 +3302,33 @@ function wireAiNotes() {
     try { localStorage.removeItem('cnt-lecture-top'); } catch {}
   };
   $('#aiRowStatus').onclick = () => !getSettings().anthropicKey && settingsDialog();
+  $('#aiDetail').onchange = (e) => {
+    setSettings({ aiNotesDetail: e.target.value });
+    toast({ brief: 'AI notes: brief, main points only', balanced: 'AI notes: balanced, points and key details', detailed: 'AI notes: detailed, everything said' }[e.target.value]);
+  };
   // The transcript scrolls in its own box under the buttons; offer a jump back to the newest line.
   const ts = $('#transcriptScroll');
   ts.addEventListener('scroll', () => ($('#toLatest').hidden = ts.scrollHeight - ts.scrollTop - ts.clientHeight < 80));
   $('#toLatest').onclick = () => ts.scrollTo({ top: ts.scrollHeight, behavior: 'smooth' });
+  const trs = $('#trSearch');
+  trs.oninput = () => {
+    S.trQuery = trs.value;
+    markTranscriptHits();
+    if (!trs.value) ts.scrollTop = ts.scrollHeight;
+    else $('#transcript .ph.hit')?.scrollIntoView({ block: 'center' });
+  };
+  trs.onkeydown = (e) => {
+    if (e.key === 'Escape') (trs.value = ''), trs.oninput();
+    if (e.key === 'Enter') {
+      // Enter jumps to the next match.
+      const all = $$('#transcript .ph.hit');
+      if (!all.length) return;
+      S.trHitIdx = ((S.trHitIdx ?? -1) + (e.shiftKey ? -1 : 1) + all.length) % all.length;
+      all.forEach((x, k) => x.classList.toggle('cur', k === S.trHitIdx));
+      all[S.trHitIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  };
+  $('#trSearchClear').onclick = () => ((trs.value = ''), trs.oninput(), trs.focus());
   $('#aiNow').onclick = () => runAiNotes({ manual: true });
   $('#aiWide').onclick = () => {
     setSettings({ aiOnly: !getSettings().aiOnly });
@@ -3595,7 +3955,7 @@ function commands() {
     C('settings', 'Course settings', () => S.course && courseDialog(S.course)),
     C('plus', 'New course', () => courseDialog()),
     ...S.courses.filter((c) => c.id !== S.course?.id).map((c) => C('folder', `Switch course: ${c.name}`, () => selectCourse(c.id), '', 'course')),
-    C('settings', 'Settings (API key, Drive, recording, appearance)', settingsDialog, '', 'preferences key'),
+    C('settings', 'Settings (API key, Drive, recording, appearance)', () => settingsDialog(), '', 'preferences key'),
     C('keyboard', 'Keyboard shortcuts', shortcutsDialog, 'Ctrl /'),
   ];
   return list;
@@ -4088,26 +4448,91 @@ function toggleSidebar() {
   else els.app.classList.toggle('no-sidebar');
 }
 
-(function resizer() {
-  const r = $('#panelResizer');
-  r.addEventListener('pointerdown', (e) => {
-    r.setPointerCapture(e.pointerId);
-    r.classList.add('drag');
-    const move = (ev) => {
-      const w = Math.min(Math.max(window.innerWidth - ev.clientX, 300), window.innerWidth * 0.5);
-      document.documentElement.style.setProperty('--panel-w', `${w}px`);
-    };
+/**
+ * Drag a handle to resize something horizontally. `apply(x)` gets the pointer's x and returns the value to keep;
+ * the value is stored under `key` and handed to `apply` again (as a stored value) on the next visit.
+ */
+function dragResizer(handle, { apply, restore, reset, key }) {
+  try {
+    const v = localStorage.getItem(key);
+    if (v) restore(v);
+  } catch {}
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('drag');
+    document.body.classList.add('resizing');
+    let last = null;
+    const move = (ev) => (last = apply(ev.clientX));
     const up = () => {
-      r.classList.remove('drag');
-      r.removeEventListener('pointermove', move);
-      try {
-        localStorage.setItem('cnt-panel-w', getComputedStyle(document.documentElement).getPropertyValue('--panel-w').trim());
-      } catch {}
+      handle.classList.remove('drag');
+      document.body.classList.remove('resizing');
+      handle.removeEventListener('pointermove', move);
+      if (last != null) try { localStorage.setItem(key, String(last)); } catch {}
     };
-    r.addEventListener('pointermove', move);
-    r.addEventListener('pointerup', up, { once: true });
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up, { once: true });
+    handle.addEventListener('lostpointercapture', up, { once: true });
   });
-})();
+  handle.addEventListener('dblclick', () => {
+    reset();
+    try { localStorage.removeItem(key); } catch {}
+  });
+}
+
+function wireResizers() {
+  const root = document.documentElement;
+  // The assistant panel on the right.
+  dragResizer($('#panelResizer'), {
+    key: 'cnt-panel-w',
+    apply: (x) => {
+      const w = Math.round(Math.min(Math.max(window.innerWidth - x, 260), window.innerWidth * 0.7));
+      root.style.setProperty('--panel-w', `${w}px`);
+      return `${w}px`;
+    },
+    restore: (v) => root.style.setProperty('--panel-w', v),
+    reset: () => root.style.removeProperty('--panel-w'),
+  });
+  // The sidebar on the left.
+  dragResizer($('#sideResizer'), {
+    key: 'cnt-side-w',
+    apply: (x) => {
+      const w = Math.round(Math.min(Math.max(x - els.app.getBoundingClientRect().left, 190), 440));
+      els.app.style.setProperty('--side-user', `${w}px`);
+      return `${w}px`;
+    },
+    restore: (v) => els.app.style.setProperty('--side-user', v),
+    reset: () => els.app.style.removeProperty('--side-user'),
+  });
+  // Split view: your notes on the left, the AI notes on the right.
+  const wrap = $('#editorWrap');
+  const setSplit = (r) => {
+    wrap.style.setProperty('--split-l', `${r}fr`);
+    wrap.style.setProperty('--split-r', `${1 - r}fr`);
+  };
+  dragResizer($('#splitResizer'), {
+    key: 'cnt-split',
+    apply: (x) => {
+      const b = wrap.getBoundingClientRect();
+      const r = Math.round(Math.min(Math.max((x - b.left) / b.width, 0.2), 0.8) * 1000) / 1000;
+      setSplit(r);
+      return r;
+    },
+    restore: (v) => setSplit(Number(v) || 0.5),
+    reset: () => setSplit(0.5),
+  });
+}
+
+/** Put every pane back to its default size. */
+function resetLayout() {
+  for (const k of ['cnt-panel-w', 'cnt-side-w', 'cnt-split', 'cnt-lecture-top']) try { localStorage.removeItem(k); } catch {}
+  document.documentElement.style.removeProperty('--panel-w');
+  els.app.style.removeProperty('--side-user');
+  $('#editorWrap').style.setProperty('--split-l', '1fr');
+  $('#editorWrap').style.setProperty('--split-r', '1fr');
+  $('#lectureTop').style.maxHeight = '';
+}
 
 // ---------- Wiring ----------
 
@@ -4299,6 +4724,7 @@ window.__cntReload = async () => {
 
 function wire() {
   wireTableBar();
+  wireResizers();
   // Any part of the app that fails to load because a newer version was published meanwhile.
   window.addEventListener('vite:preloadError', () => {
     if (S.updateWarned) return;
@@ -4311,7 +4737,7 @@ function wire() {
   $('#courseEditBtn').onclick = () => S.course && courseDialog(S.course);
   $('#newNoteBtn').onclick = newNote;
   $('#noteSearch').oninput = renderNoteList;
-  $('#settingsBtn').onclick = settingsDialog;
+  $('#settingsBtn').onclick = () => settingsDialog();
   $('#helpBtn').onclick = shortcutsDialog;
   $('#paletteBtn').onclick = () => openPalette();
   els.toast.onclick = () => (els.toast.hidden = true);
