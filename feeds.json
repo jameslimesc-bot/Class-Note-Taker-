@@ -1,0 +1,4 @@
+{
+  "about": "Event lists the site build fetches every few hours, for sites that don't let the app read them directly. Add { \"url\": \"...\" } entries; the app uses the copy when it can't read the URL itself.",
+  "feeds": []
+}

@@ -13,11 +13,14 @@ import { renderCalendar } from './calendar.js';
 import { renderActivities } from './activities.js';
 import { renderRegistration } from './registration.js';
 import { renderGrades } from './grades.js';
+import { renderEvents } from './discover.js';
+import { loadCachedFeeds, refreshFeeds, shownFeeds } from './feeds.js';
 
 export const TABS = [
   ['today', 'Today', 'home', renderToday],
   ['schedule', 'Schedule', 'cal-clock', renderSchedule],
   ['calendar', 'Calendar', 'calendar', renderCalendar],
+  ['events', 'Events', 'ticket', renderEvents],
   ['activities', 'Activities', 'users', renderActivities],
   ['registration', 'Registration', 'clipboard', renderRegistration],
   ['grades', 'Grades', 'award', renderGrades],
@@ -38,7 +41,9 @@ export async function openHub(tab) {
   hubEl().hidden = false;
   $('#homeBtn')?.classList.add('active');
   await Promise.all([loadHub(), loadNotes()]);
+  loadCachedFeeds();
   renderHub();
+  if (shownFeeds().length) refreshFeeds().then(() => hub.open && refreshHub());
   if (gcalEnabled() && Date.now() - gcal.lastSync > 5 * 60000) syncCalendar();
 }
 
@@ -101,10 +106,19 @@ function renderGcalChip() {
 
 async function gcalChipClick() {
   if (!gcalEnabled()) return calendarSetup();
-  if (gcal.state === 'error') toast(gcal.message, { error: true, ms: 12000 });
   const r = await syncCalendar({ ask: true });
-  if (gcal.state === 'ok') toast(r ? `Google Calendar synced (${r} change${r === 1 ? '' : 's'} sent).` : 'Google Calendar is up to date.');
+  if (gcal.state === 'error') gcalError();
+  else if (gcal.state === 'ok') toast(r ? `Google Calendar synced (${r} change${r === 1 ? '' : 's'} sent).` : 'Google Calendar is up to date.');
   refreshHub();
+}
+
+/** Show a Google Calendar problem, with a button to the page that fixes it. */
+export function gcalError() {
+  toast(gcal.message, {
+    error: true,
+    ms: 20000,
+    action: gcal.helpUrl ? { label: 'Open Google Cloud', run: () => window.open(gcal.helpUrl, '_blank', 'noopener') } : { label: 'Try again', run: () => syncCalendar({ ask: true }).then(() => (gcal.state === 'error' ? gcalError() : (toast('Google Calendar synced.'), refreshHub()))) },
+  });
 }
 
 /** Ask to turn on Google Calendar sync (needs the Google sign-in set up for Drive). */
@@ -127,7 +141,7 @@ export async function calendarSetup() {
     if (!ok) return toast('Google Calendar access was not granted. Click the calendar button in the hub to try again.', { error: true, ms: 9000 });
     await syncCalendar();
     if (gcal.state === 'ok') toast('Google Calendar connected.');
-    else if (gcal.state === 'error') toast(gcal.message, { error: true, ms: 15000 });
+    else if (gcal.state === 'error') gcalError();
     refreshHub();
   };
 }
@@ -173,6 +187,7 @@ export function wireHub() {
     if (hub.open) refreshHub();
   });
   document.addEventListener('cnt-gcal-connect', () => calendarSetup());
+  document.addEventListener('cnt-feeds-state', () => hub.open && ['events', 'today', 'calendar'].includes(hub.tab) && !document.querySelector('#hubBody input:focus') && refreshHub());
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !hub.open || els.modal?.open || document.querySelector('dialog[open]')) return;
     if (e.target.closest?.('input, textarea, select')) return e.target.blur();

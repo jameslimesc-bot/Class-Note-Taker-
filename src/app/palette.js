@@ -58,6 +58,7 @@ export function commands() {
       ['today', 'home', 'Home: Today', 'hub dashboard now next due'],
       ['schedule', 'cal-clock', 'Home: Class schedule & timetable', 'term class times'],
       ['calendar', 'calendar', 'Home: Calendar & events', 'month week agenda google'],
+      ['events', 'ticket', 'Home: Events from all my event lists', 'campus talks feeds georgetown discover'],
       ['activities', 'users', 'Home: Activities, clubs & sign-ups', 'extracurricular events rsvp'],
       ['registration', 'clipboard', 'Home: Registration planner', 'next term courses sections credits'],
       ['grades', 'award', 'Home: Grades & GPA', 'marks scores'],

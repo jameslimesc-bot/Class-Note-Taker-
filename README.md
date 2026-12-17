@@ -20,6 +20,7 @@ Click **Home** in the sidebar (**Ctrl Alt H**). The app opens here each morning 
 - **Today.** What's on now and next, with **Record class** and **Open notes** one click away (when a class starts, the app offers to open that course's lecture). Today's timeline, everything due this week (including the 📌 and ☐ to-dos in your notes), exams and events in the next two weeks, flashcards due across all courses, recent lectures and your GPA. Type anything into the quick-add box: *"Chem quiz Fri 2pm"*, *"Lab report due Mar 14"*, *"Career fair next Tue 10-3 sign up"*. It works out the date, time, type and course.
 - **Schedule.** Set the term dates and each course's class times (lectures, labs, tutorials). You get a weekly timetable, clashes are flagged, and the week number of the term shows on Today.
 - **Calendar.** Month, week and agenda views of classes, activities, exams, deadlines, sign-ups, to-dos and your Google Calendar. Double-click a day or time to add an event.
+- **Events.** All your event lists on one page: the campus calendar, your school's and department's event pages, clubs, the career center. Paste a page or its iCal / RSS link (university Localist calendars and pages with event data work too). Search them, filter by list, add the ones you want to your calendar in one click (they sync to Google Calendar), or hide them. The next few days also show on Today, and the calendar can show them all (tick *Event lists*).
 - **Activities.** Clubs, teams, a job or volunteering, each with its regular times, a to-do list and its events. **Events and sign-ups** tracks talks, fairs and trips: whether you're going, and the date to register by.
 - **Registration.** Plan next term: list course options with their sections and times, mark them wishlist / planned / registered / waitlisted, see clashes, your week and your credits against a goal. Keep registration dates (they go on the calendar). Once registered, **Turn registered courses into my courses** creates them with their class times.
 - **Grades.** Weighted categories from the syllabus, every graded piece of work, the running percentage and letter per course, term and cumulative GPA, and *"what do I need on the rest for an A?"*.
@@ -143,10 +144,16 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 ### 4. Google Calendar (optional, for two-way sync)
 Uses the same Google Cloud project and Client ID as Drive:
 1. **APIs & Services → Library**: search **Google Calendar API** and click **Enable**.
-2. **OAuth consent screen → Data access / Scopes**: add `.../auth/calendar.events`.
+2. **OAuth consent screen → Data access / Scopes**: add `.../auth/calendar.events` and `.../auth/calendar.readonly`.
+   **Audience / Test users**: add every Google account you'll sign in with (e.g. your personal and your school account).
+   If you just enabled the API, give it a few minutes; the app's error message has a button that opens the right page.
 3. In the app: **Home → Google Calendar** (top right), or **⚙️ Settings → Hub & calendar → Connect Google Calendar**. Allow calendar access when Google asks.
 
-The hub uses your main (primary) calendar. It only changes events it created itself (they say "Added from Class Notes"); your other events are shown read-only. To add your class times as weekly events, set the term dates in **Home → Schedule** and tick **Add my timetable to Google Calendar**.
+**More calendars and accounts.** In **Calendar → ⚙️ (Calendars & event lists)** tick any calendar your account can see (shared or subscribed ones too), and **Add another Google account** to show a second account's calendars read-only. School accounts sometimes block apps their IT hasn't approved; if yours does, share that calendar with your personal account in Google Calendar (Settings → the calendar → Share with specific people) and tick it instead.
+
+**Event lists from sites that block other pages.** Most event lists are read straight from your browser. A site that doesn't allow that can be added to `feeds.json` in this repository: the GitHub Pages build fetches those every 4 hours and publishes a copy next to the app, which the app uses automatically.
+
+The hub writes to your main (primary) calendar. It only changes events it created itself (they say "Added from Class Notes"); your other events are shown read-only. To add your class times as weekly events, set the term dates in **Home → Schedule** and tick **Add my timetable to Google Calendar**.
 
 ---
 

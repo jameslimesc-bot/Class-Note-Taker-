@@ -5,9 +5,11 @@ import { $, $$, esc, icon, occRow } from './ui.js';
 import { refreshHub } from './hub.js';
 import { eventDialog, openOccurrence } from './events.js';
 import { fetchRange, enabled as gcalOn } from './gcal.js';
+import { feedOccurrences, shownFeeds } from './feeds.js';
+import { sourcesDialog } from './discover.js';
 
 const cal = { view: getSettings().calView || 'month', anchor: new Date() };
-const SHOW_DEFAULT = { class: true, activity: true, google: true, todo: true };
+const SHOW_DEFAULT = { class: true, activity: true, google: true, todo: true, feed: false };
 
 function range() {
   if (cal.view === 'month') {
@@ -31,7 +33,7 @@ function step(n) {
 export function renderCalendar(box) {
   const show = { ...SHOW_DEFAULT, ...(getSettings().calShow || {}) };
   const [from, to] = range();
-  const occ = occurrences(from, to).filter((o) => show[o.kind] !== false && !(o.kind === 'class' && cal.view === 'month' && !show.classMonth));
+  const occ = [...occurrences(from, to), ...(show.feed ? feedOccurrences(from, to) : [])].sort((a, b) => a.start - b.start).filter((o) => show[o.kind] !== false && !(o.kind === 'class' && cal.view === 'month' && !show.classMonth));
   const title =
     cal.view === 'month'
       ? cal.anchor.toLocaleDateString([], { month: 'long', year: 'numeric' })
@@ -43,6 +45,7 @@ export function renderCalendar(box) {
       <div class="row"><button class="icon-btn" data-step="-1" title="Previous">${icon('left', 16)}</button><button data-today>Today</button><button class="icon-btn" data-step="1" title="Next">${icon('right', 16)}</button><h2>${esc(title)}</h2></div>
       <span class="grow"></span>
       <div class="seg small" id="calView">${['month', 'week', 'agenda'].map((v) => `<button data-v="${v}" class="${v === cal.view ? 'active' : ''}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>
+      <button class="icon-btn" data-sources title="Calendars & event lists">${icon('settings', 16)}</button>
       <button class="primary" data-new>${icon('plus', 14)} Event</button>
     </div>
     <div class="cal-filters">${[
@@ -50,12 +53,14 @@ export function renderCalendar(box) {
       ['activity', 'Activities'],
       ['todo', 'To-dos'],
       ...(gcalOn() ? [['google', 'Google Calendar']] : []),
+      ...(shownFeeds().length ? [['feed', 'Event lists']] : []),
     ]
       .map(([k, l]) => `<label class="check"><input type="checkbox" data-show="${k}" ${show[k] !== false ? 'checked' : ''}/> ${l}</label>`)
       .join('')}${cal.view === 'month' ? `<label class="check"><input type="checkbox" data-show="classMonth" ${show.classMonth ? 'checked' : ''}/> Classes in month view</label>` : ''}</div>
     <div class="cal-body">${cal.view === 'month' ? monthHtml(from, occ) : cal.view === 'week' ? weekHtml(from, occ) : agendaHtml(from, to, occ)}</div>`;
 
   $$('[data-step]', box).forEach((b) => (b.onclick = () => (step(Number(b.dataset.step)), refreshHub(), loadGoogle())));
+  $('[data-sources]', box).onclick = () => sourcesDialog();
   $('[data-today]', box).onclick = () => ((cal.anchor = new Date()), refreshHub());
   $$('#calView button', box).forEach((b) => (b.onclick = () => ((cal.view = b.dataset.v), setSettings({ calView: cal.view }), refreshHub(), loadGoogle())));
   $('[data-new]', box).onclick = () => eventDialog({ date: ymd(cal.view === 'month' ? (sameDay(new Date(), cal.anchor) ? new Date() : cal.anchor) : new Date()) });

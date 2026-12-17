@@ -5,7 +5,7 @@ import { extractSections, textToSections, slidesTextToSections, canExtract } fro
 const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 export const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 // Google Calendar access is asked for only once the student turns on calendar sync.
-const scopes = () => DRIVE_SCOPES + (getSettings().gcalSync ? ` ${CAL_SCOPE}` : '');
+const scopes = () => DRIVE_SCOPES + (getSettings().gcalSync ? ` ${CAL_SCOPE} https://www.googleapis.com/auth/calendar.readonly` : '');
 let granted = '';
 /** True when the current sign-in includes this permission. */
 export const hasScope = (s) => isConnected() && granted.split(' ').includes(s);
@@ -288,3 +288,27 @@ export const findFolder = (name, parent) => findOrCreateFolder(name, parent);
 
 /** A request to another Google API with the same sign-in (used for Google Calendar). */
 export const googleApi = (url, opts = {}) => api(url, { label: 'Google Calendar', ...opts });
+
+/** Read-only calendar access, for listing calendars and for extra accounts. */
+export const CAL_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+
+/**
+ * A separate token for another Google account (e.g. a school account), used only to read its calendars.
+ * `hint` is that account's email, so Google picks it without asking again; `prompt` 'select_account' asks.
+ */
+export async function requestToken({ scope, hint = '', prompt = '' }) {
+  const clientId = getSettings().googleClientId?.trim();
+  if (!clientId) throw new Error('Add your Google OAuth Client ID in Settings first.');
+  await loadGis();
+  return new Promise((resolve, reject) => {
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope,
+      hint,
+      login_hint: hint,
+      callback: (resp) => (resp.error ? reject(new Error(resp.error_description || resp.error)) : resolve(resp)),
+      error_callback: (err) => reject(new Error(err?.message || 'Google sign-in was closed.')),
+    });
+    client.requestAccessToken({ prompt });
+  });
+}

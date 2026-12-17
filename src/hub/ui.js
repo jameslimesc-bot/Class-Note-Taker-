@@ -64,7 +64,7 @@ export const dot = (color) => `<span class="hub-dot" style="background:${esc(col
 /** One line for an occurrence in lists (Today, agenda). */
 export function occRow(o, { showDay = false } = {}) {
   const time = o.allDay ? (showDay ? relDay(o.start) : 'All day') : `${showDay ? relDay(o.start) + ' · ' : ''}${fmtTime(o.start)}${o.end && o.kind !== 'todo' ? `–${fmtTime(o.end)}` : ''}`;
-  const kindIcon = o.kind === 'class' ? 'book' : o.kind === 'activity' ? 'users' : o.kind === 'google' ? 'calendar' : o.kind === 'todo' ? 'checklist' : o.kind === 'registerby' ? 'ticket' : EVENT_KINDS[o.kind]?.icon || 'calendar';
+  const kindIcon = o.kind === 'class' ? 'book' : o.kind === 'activity' ? 'users' : o.kind === 'google' ? 'calendar' : o.kind === 'todo' ? 'checklist' : o.kind === 'registerby' || o.kind === 'feed' ? 'ticket' : EVENT_KINDS[o.kind]?.icon || 'calendar';
   return `<div class="occ ${o.kind} ${o.done ? 'done' : ''}" data-key="${esc(o.key)}" tabindex="0">
     <span class="occ-bar" style="background:${esc(o.color || '#8e8e93')}"></span>
     <span class="occ-time">${esc(time)}</span>

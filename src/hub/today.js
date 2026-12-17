@@ -9,6 +9,7 @@ import { H, occurrences, allTodos, startOfDay, addDays, fmtTime, fmtDay, relDay,
 import { $, $$, esc, icon, occRow, dot } from './ui.js';
 import { classNow, openLecture, setTab, refreshHub } from './hub.js';
 import { eventDialog, openOccurrence, parseQuick, toggleTodo } from './events.js';
+import { feedOccurrences, shownFeeds } from './feeds.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -25,6 +26,7 @@ export function renderToday(box) {
   const todos = allTodos({ days: 7 });
   const week = termWeek(now);
   const g = gpa();
+  const campus = shownFeeds().length ? feedOccurrences(now, addDays(d0, 4)).slice(0, 6) : null;
   const hasSetup = H.courses.some((c) => c.meetings?.length);
 
   const nowCard = on
@@ -60,6 +62,10 @@ export function renderToday(box) {
           ${soon.length ? `<div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div>` : '<p class="muted">No exams, events or deadlines in the next two weeks.</p>'}
           <div class="card-foot"><button class="link" data-new-event>${icon('plus', 13)} Event or exam</button><button class="link" data-tab="activities">Activities</button></div>
         </div>
+        ${campus ? `<div class="hub-card"><h3>${icon('ticket', 15)} Events around you</h3>
+          ${campus.length ? `<div class="occ-list">${campus.map((o) => occRow(o, { showDay: true })).join('')}</div>` : '<p class="muted">Nothing in your event lists in the next few days.</p>'}
+          <div class="card-foot"><button class="link" data-tab="events">All events</button></div>
+        </div>` : ''}
       </div>
       <div class="col">
         <div class="hub-card"><h3>${icon('study', 15)} Study</h3>
@@ -75,7 +81,7 @@ export function renderToday(box) {
     </div>`;
 
   // Lists: click to open
-  const all = [...todayOcc, ...soon];
+  const all = [...todayOcc, ...soon, ...(campus || [])];
   $$('.occ', box).forEach((el) => {
     const open = () => openOccurrence(all.find((o) => o.key === el.dataset.key));
     el.onclick = open;

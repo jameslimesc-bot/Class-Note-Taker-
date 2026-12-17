@@ -209,7 +209,7 @@ export function occurrences(from, to, { google = true, todos = true } = {}) {
   if (google)
     for (const g of H.google) {
       if (g.end <= from || g.start >= to) continue;
-      out.push({ ...g, key: `g:${g.id}:${g.start.getTime()}`, kind: 'google', sub: 'Google Calendar', color: g.color || '#8e8e93' });
+      out.push({ ...g, key: `g:${g.id}:${g.start.getTime()}`, kind: 'google', sub: g.calendar || 'Google Calendar', color: g.color || '#8e8e93' });
     }
   return out.sort((a, b) => a.start - b.start || Number(b.allDay) - Number(a.allDay) || a.title.localeCompare(b.title));
 }

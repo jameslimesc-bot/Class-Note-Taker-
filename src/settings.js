@@ -40,6 +40,10 @@ export const DEFAULTS = {
   calShow: null, // calendar filters (null = everything)
   gcalTimetable: false, // also put class and activity times in Google Calendar as weekly events
   planId: '',
+  gcalCalendars: [], // Google calendars to show: [{ account: 'main' | email, id, name, color, show }]
+  gcalAccounts: [], // extra Google accounts (read-only), e.g. a school account
+  feeds: [], // event lists: [{ id, url, name, color, show }]
+  feedHidden: [], // events marked "not interested"
   gcalSync: false, // two-way sync of the hub calendar with Google Calendar (primary calendar)
   term: { name: '', start: '', end: '' }, // the current term: class meetings repeat between these dates
   gpaScale: '4.0',
