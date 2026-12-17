@@ -276,3 +276,4 @@ export async function uploadFile({ id, name, parent, data, mime = 'application/j
 export async function deleteFile(id) {
   await api(`/files/${id}`, { method: 'DELETE', raw: true });
 }
+export const findFolder = (name, parent) => findOrCreateFolder(name, parent);

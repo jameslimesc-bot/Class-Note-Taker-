@@ -39,12 +39,15 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **Move older AI parts.** In Split view, **Move AI parts here** moves anything the AI wrote into your page earlier over to the AI pane. A lecture that has a separate AI notes page can still be merged into one page from the AI pane's ⋯ menu.
 - **Tables you can edit.** Click into a table for a small bar: add rows above or below, add columns left or right, delete a row or column, header row on/off, merge or split cells, reset widths, delete the table. Drag a column's edge to resize it.
 - **Brief, Balanced or Detailed AI notes.** Choose how much the AI writes, next to *AI writes notes with me* in the Lecture tab or in Settings → AI notes. Brief (the default) keeps to the main points.
+- **A cheaper model for live work.** The AI notes and live summaries written every few seconds during class use their own model, **Claude Haiku 5.5** by default: fast and much cheaper for a long lecture. Answers, study tools, Finish lecture and the Combined notes keep using your main model. Change it in Settings → AI notes → Model for live notes.
 - **✨ Live summaries.** Every few minutes while you record (or when you press *Summarize* in the **Lecture** tab), the live summary adds a short summary of what was just covered, the **key terms** (one click → flashcard), **points missing from your notes** (one click → added), and a question worth asking.
 - **View your sources in a window.** In the Sources tab, the eye button (or a citation chip's *Open*) shows a source in a floating window you can move and resize while you keep writing. Uploaded PDFs show their pages as they look, pictures as pictures, Drive files through Drive's preview, and every source as searchable text. (Files added before this update show as text; add them again to see the original.)
 - **"Today's material."** Star the sources for the current lecture (today's slides, the reading). They get priority in answers.
 - Insert any answer into your notes as a quote block with its citations.
 
 **After class (Assistant tab → Study tools)**
+- **Finish lecture** (⋯ menu, or the command palette) wraps up the lecture in one step: it stops the recording, writes the last AI notes, builds the Combined notes, writes a study summary (one click puts it at the top of your notes), suggests flashcards from your `term :: definition` lines and the lecture, and lists the lecture's to-dos and 📌 items. Each step runs on its own, so one failing doesn't stop the rest. When you pause a class that ran for more than 15 minutes, the app offers it.
+- **Clean transcript from the recording.** The live transcript is written in a hurry. After class, **Make clean transcript** (under Recordings in the Lecture tab) transcribes the saved recordings again on your device with the Whisper model, with the whole audio and no rushing, which is usually more accurate. Times stay linked to the audio, so clicking a passage still plays that moment. The live version is kept: **Back to live transcript** switches back. Nothing leaves your device.
 - Summarize lecture · **What did I miss?** (compares your notes with today's material and the transcript) · Explain my ❓ questions · Quiz me (answers hidden until you click) · Clean up my notes (reorganizes them; one click to replace, with undo).
 - **Flashcards.** Make them from a lecture with AI, or from your own `term :: definition` lines. Review with spaced repetition (keys 1–4), or cram.
 
@@ -63,7 +66,7 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **Resize everything**: drag the edge of the sidebar, the assistant panel, the line between your notes and the AI notes in Split view, and the bar above the transcript. Sizes are remembered; double-click an edge to reset it, or Settings → Appearance & layout → Reset all.
 - **Your colours**: Settings → Appearance & layout picks the Record button's colour and the app's accent colour (presets or any colour), the notes page width (Normal, Wide, Full) and the transcript text size.
 - **Settings** are grouped into sections with a search box, and every change saves at once.
-- **Command palette (Ctrl+P)**: type to run any command, jump to any lecture in any course, or search the text of all your notes and land on the match.
+- **Search everything (Ctrl+P)**: type to run any command, jump to any lecture in any course, or search your notes, the AI notes and the **transcripts** of every lecture in every course. A notes match opens the lecture at that line; a transcript match opens the transcript at that moment, highlights it and plays the recording from there.
 - **"/" menu**: type `/` at the start of a line to insert a heading, checkbox, definition (→ flashcard), deadline, timestamp, math, table, quote or code block.
 - **Lecture list**: a preview line for each lecture, grouped into This week / Last week / by month; pin lectures to the top; ⋯ (or right-click) to rename, duplicate, move to another course or delete, with **Undo**.
 - **Picks up where you left off**: each lecture remembers your cursor and scroll position.
@@ -141,7 +144,9 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 ## Privacy
 - **Where your data lives.** There is no server behind this app. Notes, drawings, pictures, sources, transcripts, recordings and flashcards live in your browser's IndexedDB on this device; settings (including your API key) in its local storage. AI requests go straight from your browser to Anthropic with your key.
 - **Keep your library in Google Drive (recommended).** Click the cloud icon at the bottom left, or Settings → Google Drive → *Keep my library in my Google Drive*. Your courses, lectures (with pictures and drawings), course files, flashcards and, if you like, recordings are saved to **Class Notes/App library** in your own Drive and kept in sync on every device where you open the app and sign in (add the same Google Client ID there). It syncs every few minutes while you're signed in and when you leave the page; the cloud icon shows the state (green: synced, grey: click to sign in, red: a problem). If the same lecture was edited on two devices, the newer version is kept and the other is in ⋯ → Restore earlier version. Your API key and settings are not uploaded.
-- You can also use **Settings → Export backup** for a single backup file (everything except audio recordings).
+- You can also use **Settings → Your data → Export backup** for a single backup file (everything except audio recordings).
+- **Protected storage and weekly backups.** The app asks the browser to mark its storage as persistent, so it isn't cleared when the disk runs low (installing the app helps; Settings → Your data shows whether it worked). Once a week, if your library isn't already kept in Drive, the app saves a backup to **Class Notes/Backups** in your Drive when you're signed in (the newest 6 are kept), or otherwise reminds you once with a one-click **Back up now**.
+- **Something not working?** Settings → Your data → **Copy diagnostics** (or the command palette) copies a short report of recent errors and your setup to paste into a message. It never includes your API key, notes or transcripts.
 - With **Web** switched on in the Assistant (the globe button next to Closed / Open), your question is used to search the web through the Anthropic API, and answers cite the pages. It works in Closed courses too, for the questions you ask while it's on. Web search must be enabled for your Anthropic account (Console, organization settings); if it isn't, the app tells you and answers without it.
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.
@@ -149,12 +154,11 @@ You can also skip Drive entirely: drop files into the Sources tab, or paste text
 
 ## Development
 - `npm run dev` / `npm run build` / `npm run preview`. Vite + vanilla JS, no framework.
-- `src/main.js`: UI · `src/ink.js`: freehand drawing · `src/recorder.js`: lecture audio · `src/editor.js`: editor behaviours · `src/ai.js`: Claude requests (citations via search-result blocks, prompt caching, streaming) · `src/drive.js`: Google Drive · `src/extract.js`: file → text · `src/retrieval.js`: BM25 passage search · `src/speech.js`: live transcript · `src/store.js`: IndexedDB.
+- `src/main.js`: start-up, shared state and DOM references · `src/app/*.js`: the interface, one module per area (`lectures`, `transcript`, `chat`, `sources`, `settings-ui`, `ainotes`, `audio`, `palette`, `finish`, `wire`…) · `src/diag.js`: diagnostics log · `src/safety.js`: persistent storage and backups · `src/ondevice.js` + `src/stt-worker.js`: on-device Whisper (live and after class) · `src/ink.js`: freehand drawing · `src/recorder.js`: lecture audio · `src/editor.js`: editor behaviours · `src/ai.js`: Claude requests (citations via search-result blocks, prompt caching, streaming) · `src/drive.js`: Google Drive · `src/extract.js`: file → text · `src/retrieval.js`: BM25 passage search · `src/speech.js`: live transcript · `src/store.js`: IndexedDB.
 
 ## Ideas for later
 Things that would fit well next, roughly in order of usefulness:
-- **Sync across devices** through Google Drive (a backup file the app reads and writes automatically), so notes from your laptop show up on your tablet.
-- **Higher-quality transcripts after class**: send the recording to a speech-to-text service for a cleaner, speaker-labelled transcript than the browser's live one.
+- **Speaker labels** in the clean transcript (lecturer vs. questions from the room).
 - **Annotate PDF slides directly**: open a Drive PDF page by page in Draw view instead of pasting screenshots.
 - **Shared course notebooks** with classmates (merge notes, compare what each person caught).
 - **Calendar import**: pull your timetable from Google Calendar so the right course and lecture open automatically when class starts.

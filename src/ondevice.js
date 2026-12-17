@@ -187,6 +187,83 @@ export class OnDeviceTranscriber {
   }
 }
 
+let fileSeq = 1e6; // ids for whole-recording jobs, apart from the live pieces
+
+function runChunk(audio, language) {
+  const w = getWorker();
+  const id = ++fileSeq;
+  return new Promise((resolve, reject) => {
+    const onMsg = ({ data }) => {
+      if (data.id !== id) return;
+      w.removeEventListener('message', onMsg);
+      if (data.type === 'text') resolve(data.text);
+      else reject(new Error(data.message || 'Transcription failed'));
+    };
+    w.addEventListener('message', onMsg);
+    w.postMessage({ type: 'chunk', id, audio, language }, [audio.buffer]);
+  });
+}
+
+/** Decode a recording to 16 kHz mono samples. */
+export async function decodeRecording(blob) {
+  const buf = await blob.arrayBuffer();
+  const ctx = new OfflineAudioContext(1, 1, RATE); // decodeAudioData resamples to the context's rate
+  const audio = await ctx.decodeAudioData(buf);
+  if (audio.numberOfChannels === 1) return audio.getChannelData(0);
+  const out = new Float32Array(audio.length);
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const d = audio.getChannelData(c);
+    for (let i = 0; i < d.length; i++) out[i] += d[i] / audio.numberOfChannels;
+  }
+  return out;
+}
+
+/** Split samples into pieces of about 12-22 s, cutting at the quietest moment so words aren't chopped. */
+export function splitAtPauses(samples, { min = 12, max = 22 } = {}) {
+  const win = RATE / 4;
+  const pieces = [];
+  let start = 0;
+  while (start < samples.length) {
+    if (samples.length - start <= max * RATE) {
+      pieces.push([start, samples.length]);
+      break;
+    }
+    let best = start + max * RATE;
+    let bestE = Infinity;
+    for (let p = start + min * RATE; p + win <= start + max * RATE; p += win / 2) {
+      const e = rms(samples.subarray(p, p + win));
+      if (e < bestE) (bestE = e), (best = p + win / 2);
+    }
+    pieces.push([start, best]);
+    start = best;
+  }
+  return pieces;
+}
+
+/**
+ * Transcribe a whole saved recording on this device, for a cleaner transcript after class.
+ * Returns [{ offset, end, text }] with times in ms from the start of the recording.
+ */
+export async function transcribeRecording(blob, { lang = 'en-US', model = 'base', onProgress, onLoad, signal } = {}) {
+  const loader = new OnDeviceTranscriber({ lang, model, onProgress: onLoad });
+  await loader.load();
+  const samples = await decodeRecording(blob);
+  const pieces = splitAtPauses(samples);
+  const language = loader.language;
+  const out = [];
+  for (let i = 0; i < pieces.length; i++) {
+    if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+    const [a, b] = pieces[i];
+    const part = samples.slice(a, b);
+    if (part.length >= RATE * 0.6 && rms(part) >= SILENCE_RMS) {
+      const text = (await runChunk(part, language)).replace(/\s+/g, ' ').trim();
+      if (text && !JUNK.test(text)) out.push({ offset: (a / RATE) * 1000, end: (b / RATE) * 1000, text });
+    }
+    onProgress?.((i + 1) / pieces.length);
+  }
+  return out;
+}
+
 function rms(a) {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * a[i];

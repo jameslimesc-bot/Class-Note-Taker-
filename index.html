@@ -72,6 +72,8 @@
             <div class="menu-wrap">
               <button id="moreBtn" class="icon-btn" title="More"><i data-i="more"></i></button>
               <div id="moreMenu" class="menu" hidden>
+                <button data-act="finish"><i data-i="check"></i> Finish lecture…</button>
+                <hr />
                 <button data-act="drive-save"><i data-i="cloud"></i> Save to Google Drive</button>
                 <button data-act="export-md"><i data-i="download"></i> Download as Markdown</button>
                 <button data-act="print"><i data-i="print"></i> Print or save as PDF</button>
@@ -375,6 +377,7 @@
             <div class="row"><span class="muted" style="font-size:12px">Speed</span>
               <div class="seg small" id="rateSeg"><button data-rate="1">1×</button><button data-rate="1.25">1.25×</button><button data-rate="1.5">1.5×</button><button data-rate="2">2×</button></div>
               <span class="grow"></span><button id="recDownload" class="link">Download</button></div>
+            <div class="row clean-row"><button id="cleanTrBtn" class="link" title="Transcribe the recordings again on this device, after class, for a cleaner transcript. Times stay linked to the audio.">Make clean transcript</button><button id="liveTrBtn" class="link muted" hidden>Back to live transcript</button></div>
           </details>
           </div>
           <div id="lectureSplit" class="lecture-split" title="Drag to give the transcript more or less room (double-click to reset)"><span></span></div>

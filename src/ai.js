@@ -185,8 +185,10 @@ function sketchBlocks(sketch) {
 
 const MARK = (n) => `⟦${n}⟧`;
 
-function requestParams({ course, messages, effort, maxTokens = 16000, extra = {} }) {
-  const { model } = getSettings();
+/** The model for the frequent background jobs while recording (AI live notes, live summaries). */
+export const liveModel = () => getSettings().liveModel || getSettings().model;
+
+function requestParams({ course, messages, effort, maxTokens = 16000, extra = {}, model = getSettings().model }) {
   const betas = ['thinking-binding-controls-2026-08-01'];
   const params = {
     model,
@@ -602,8 +604,8 @@ export async function makeFlashcards({ course, sources, note, focusIds = [], cou
 }
 
 /** One request whose answer must match a JSON schema (structured outputs). */
-async function structured({ course, content, schema, effort = 'low', what = 'the result', signal }) {
-  const params = requestParams({ course, messages: [{ role: 'user', content }], effort, maxTokens: 16000 });
+async function structured({ course, content, schema, effort = 'low', what = 'the result', signal, model }) {
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort, maxTokens: 16000, model });
   params.output_config = { effort, format: { type: 'json_schema', schema } };
   const anthropic = client();
   const msg = await withCompat(params, (p) => anthropic.beta.messages.stream(p, { signal }).finalMessage());
@@ -650,7 +652,7 @@ export async function liveSummary({ course, sources, note, transcript, sinceAt, 
     ),
   );
   const schema = obj({ summary: arr(str), terms: arr(obj({ term: str, definition: str })), add_to_notes: arr(str), question: str });
-  return structured({ course, content, schema, effort: 'low', what: 'the live summary', signal });
+  return structured({ course, content, schema, effort: 'low', what: 'the live summary', signal, model: liveModel() });
 }
 
 // ---------- AI live notes (written into the notes page as the lecture happens) ----------
@@ -666,7 +668,7 @@ const NOTE_DETAIL = {
   detailed: `LENGTH: DETAILED. Thorough notes: cover every point, with nested details, steps and examples.`,
 };
 
-export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', inline = false, detail = 'brief', onUpdate, signal }) {
+export async function liveNotes({ course, sources, note, existing = '', fresh = [], focusIds = [], aiMode = 'open', inline = false, detail = 'brief', model, onUpdate, signal }) {
   const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')}`;
   const ctx = sourceContext(sources, query, focusIds, { k: 8 });
   const content = [...ctx.blocks];
@@ -704,7 +706,7 @@ ${NOTE_DETAIL[detail] || NOTE_DETAIL.brief}
 Only if the new transcript holds no real content at all (silence, a few stray words, pure filler), output exactly: (nothing new)`,
     ),
   );
-  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 8000 });
+  const params = requestParams({ course, messages: [{ role: 'user', content }], effort: 'low', maxTokens: 8000, model: model || liveModel() });
   return streamAnswer(params, ctx.map, { onUpdate, signal });
 }
 

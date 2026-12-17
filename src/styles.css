@@ -981,3 +981,25 @@ button.primary:active:not(:disabled) { transform: scale(0.96); }
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .ripple-host { display: none; }
 }
+
+/* Finish lecture */
+.finish-steps { list-style: none; padding: 0; margin: 8px 0 14px; display: grid; gap: 6px; }
+.finish-steps li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: var(--bg-soft, rgba(127,127,127,.06)); color: var(--muted); }
+.finish-steps .fs-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; flex: none; opacity: .5; }
+.finish-steps .fs-note { margin-left: auto; font-size: 12px; }
+.finish-steps li.run { color: var(--text); }
+.finish-steps li.run .fs-dot { opacity: 1; border-color: var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; }
+.finish-steps li.ok { color: var(--text); }
+.finish-steps li.ok .fs-dot { opacity: 1; background: #34c759; border-color: #34c759; }
+.finish-steps li.fail .fs-dot { opacity: 1; background: #ff3b30; border-color: #ff3b30; }
+.finish-steps li.fail .fs-note { color: #ff3b30; }
+.finish-steps li.skip { opacity: .6; }
+#finishOut .result { margin-top: 10px; }
+.finish-todos { margin: 4px 0 8px 18px; padding: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .finish-steps li.run .fs-dot { animation: none; } }
+
+#transcript .ph.jump { background: var(--accent-soft); outline: 2px solid var(--accent); border-radius: 4px; transition: background .3s; }
+.clean-row { gap: 12px; }
+label.btn { cursor: pointer; background: var(--fill-2); border-radius: 8px; padding: 6px 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; transition: background 0.12s; }
+label.btn:hover { background: var(--fill); }
