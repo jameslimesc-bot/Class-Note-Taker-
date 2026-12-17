@@ -6,7 +6,7 @@ import { getSettings, setSettings } from '../settings.js';
 import { H, saveItem, startOfDay, addDays, fmtTime, fmtDay, relDay, sameDay } from './data.js';
 import { $, $$, esc, icon, dot } from './ui.js';
 import { refreshHub } from './hub.js';
-import { F, feeds, saveFeeds, addFeed, refreshFeeds, hideFeedEvent, isHidden, asHubEvent, hostName } from './feeds.js';
+import { F, feeds, saveFeeds, addFeed, refreshFeeds, hideFeedEvent, isHidden, asHubEvent, hostName, PRESETS, loadCachedFeeds } from './feeds.js';
 import { gcal, enabled as gcalOn, listCalendars, addAccount, syncCalendar } from './gcal.js';
 
 const ui = { q: '', feed: '', days: 30 };
@@ -22,7 +22,7 @@ export function renderEvents(box) {
   const saved = savedSet();
   const evs = F.events
     .filter((e) => !isHidden(e) && (e.end || e.start) >= d0 && e.start < until)
-    .filter((e) => !ui.feed || e.feedId === ui.feed)
+    .filter((e) => !ui.feed || e.feedId === ui.feed || e.also?.includes(ui.feed))
     .filter((e) => !q || `${e.title} ${e.place} ${e.notes} ${(e.tags || []).join(' ')} ${e.feed}`.toLowerCase().includes(q))
     .sort((a, b) => a.start - b.start);
   const days = [];
@@ -56,7 +56,7 @@ export function renderEvents(box) {
                       .map(
                         (e) => `<div class="ev-item" data-ev="${esc(savedKey(e))}" tabindex="0">
                           <span class="occ-bar" style="background:${esc(e.color)}"></span>
-                          <div class="ev-main"><b>${esc(e.title)}</b><small>${e.allDay ? 'All day' : esc(fmtTime(e.start))}${e.place ? ` · ${icon('place', 11)} ${esc(e.place)}` : ''} · ${esc(e.feed)}</small></div>
+                          <div class="ev-main"><b>${esc(e.title)}</b><small>${e.allDay ? 'All day' : esc(fmtTime(e.start))}${e.place ? ` · ${icon('place', 11)} ${esc(e.place)}` : ''} · ${esc(e.host || e.feed)}</small></div>
                           ${saved.has(savedKey(e)) ? `<span class="pill ok-pill">${icon('check', 11)} In my calendar</span>` : `<button class="icon-btn" data-add="${esc(savedKey(e))}" title="Add to my calendar">${icon('cal-plus', 16)}</button>`}
                           <button class="icon-btn" data-hide="${esc(savedKey(e))}" title="Not interested (hide)">${icon('x', 14)}</button>
                         </div>`,
@@ -129,7 +129,7 @@ export function feedEventDialog(e) {
   openModal(`<h2>${esc(e.title)} <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <div class="feed-ev">
       ${e.image ? `<img src="${esc(e.image)}" alt="" class="feed-img" referrerpolicy="no-referrer" />` : ''}
-      <p><b>${esc(when)}</b>${e.place ? `<br>${icon('place', 13)} ${esc(e.place)}` : ''}<br><span class="muted">${dot(e.color)} ${esc(e.feed)}</span></p>
+      <p><b>${esc(when)}</b>${e.place ? `<br>${icon('place', 13)} ${esc(e.place)}` : ''}<br><span class="muted">${dot(e.color)} ${e.host ? `${esc(e.host)} · ` : ''}${esc(e.feed)}</span></p>
       ${e.tags?.length ? `<p>${e.tags.map((t) => `<span class="pill">${esc(t)}</span>`).join(' ')}</p>` : ''}
       ${e.notes ? `<p class="feed-notes">${esc(e.notes)}</p>` : ''}
     </div>
@@ -164,6 +164,7 @@ export async function sourcesDialog() {
       <h3>${icon('ticket', 15)} Event lists</h3>
       <p class="muted small">Campus calendar, school and department event pages, clubs, the career center… Paste the page or its iCal / RSS link.</p>
       <div id="feedList" class="feed-list"></div>
+      <div class="preset-box"><b class="small">Georgetown</b><div class="preset-list" id="presetList"></div></div>
       <form id="feedForm" class="row wrap feed-form">
         <input name="url" type="url" required placeholder="https://… (events page, .ics or RSS link)" />
         <input name="name" placeholder="Name (optional)" class="short-name" />
@@ -175,6 +176,7 @@ export async function sourcesDialog() {
     { wide: true },
   );
   renderFeedList();
+  renderPresets();
   $('#feedForm').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -212,6 +214,37 @@ export async function sourcesDialog() {
     }
   };
   await loadCalList();
+}
+
+/** One-click Georgetown lists: tap to add, tap again to remove. */
+function renderPresets() {
+  const box = $('#presetList');
+  if (!box) return;
+  const have = new Set(feeds().map((f) => f.url));
+  box.innerHTML = PRESETS.map(
+    (p, i) => `<button type="button" class="ev-chip ${have.has(p.url) ? 'on' : ''}" data-preset="${i}" title="${esc(p.about)}" aria-pressed="${have.has(p.url)}">${icon(have.has(p.url) ? 'check' : 'plus', 12)} ${esc(p.name)}</button>`,
+  ).join('');
+  $$('[data-preset]', box).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const p = PRESETS[+b.dataset.preset];
+        const f = feeds().find((x) => x.url === p.url);
+        if (f) saveFeeds(feeds().filter((x) => x !== f));
+        else {
+          const added = addFeed(p);
+          $('#feedMsg').textContent = `Reading ${added.name}…`;
+          renderPresets();
+          renderFeedList();
+          await refreshFeeds({ force: true });
+          const n = F.events.filter((x) => x.feedId === added.id || x.also.includes(added.id)).length;
+          $('#feedMsg').textContent = F.errors[added.id] ? '' : `${added.name}: ${n} upcoming event${n === 1 ? '' : 's'}.`;
+        }
+        loadCachedFeeds();
+        renderPresets();
+        renderFeedList();
+        refreshHub();
+      }),
+  );
 }
 
 async function loadCalList() {
@@ -299,8 +332,9 @@ function renderFeedList() {
     if (!del) return;
     const id = del.closest('[data-id]').dataset.id;
     saveFeeds(feeds().filter((f) => f.id !== id));
-    F.events = F.events.filter((x) => x.feedId !== id);
+    loadCachedFeeds();
     renderFeedList();
+    renderPresets();
     refreshHub();
   };
 }

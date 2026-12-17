@@ -15,6 +15,30 @@ const CACHE = 'cnt-feeds-cache';
 const MAX_PER_FEED = 400;
 
 export const feeds = () => getSettings().feeds || [];
+
+// Georgetown's event lists, ready to add with one click.
+const GU = 'https://events.georgetown.edu/live/ical/events';
+export const PRESETS = [
+  { name: 'Georgetown events', url: GU, about: 'Everything on the university calendar (events.georgetown.edu)', starter: true },
+  { name: 'HoyaLink clubs', url: 'https://georgetown.campusgroups.com/rss_events', about: 'Student clubs and organizations on HoyaLink', starter: true },
+  { name: 'Student events', url: `${GU}/category/Student%20Events`, about: 'Only events marked for students' },
+  { name: 'Careers', url: `${GU}/category/Career`, about: 'Career talks, fairs and recruiting' },
+  { name: 'Lectures', url: `${GU}/category/Lecture`, about: 'Talks and guest lectures' },
+  { name: 'Social', url: `${GU}/category/Social`, about: 'Socials and receptions' },
+  { name: 'Registrar dates', url: `${GU}/group/University%20Registrar`, about: 'Add/drop, registration and exam dates' },
+  { name: 'School of Foreign Service', url: `${GU}/group/School%20of%20Foreign%20Service`, about: 'SFS events' },
+  { name: 'McCourt School', url: `${GU}/group/McCourt%20School%20of%20Public%20Policy`, about: 'McCourt School of Public Policy' },
+  { name: 'Global Human Development', url: `${GU}/group/Global%20Human%20Development%20Program`, about: 'GHD program events' },
+];
+
+/** First time the Events page opens: start with the Georgetown calendar and HoyaLink. */
+export function seedFeeds() {
+  if (getSettings().feedsSeeded) return false;
+  setSettings({ feedsSeeded: true });
+  if (feeds().length) return false;
+  for (const p of PRESETS.filter((x) => x.starter)) addFeed(p);
+  return true;
+}
 export const shownFeeds = () => feeds().filter((f) => f.show !== false);
 
 export function saveFeeds(list) {
@@ -64,7 +88,23 @@ function writeCache(c) {
 /** Events from the cache, at once (before any network). */
 export function loadCachedFeeds() {
   const c = readCache();
-  F.events = shownFeeds().flatMap((f) => (c[f.id]?.events || []).map((e) => ({ ...e, feedId: f.id, feed: f.name, color: f.color })));
+  // The same event can be in several lists (e.g. all Georgetown events and Careers): show it once, under the
+  // smaller (more specific) list, and keep it under each list's filter chip.
+  const list = shownFeeds().sort((a, b) => (c[a.id]?.events?.length || 0) - (c[b.id]?.events?.length || 0));
+  const seen = new Map();
+  F.events = [];
+  for (const f of list)
+    for (const e of c[f.id]?.events || []) {
+      const key = `${e.title.trim().toLowerCase()}|${+e.start}`;
+      const first = seen.get(key);
+      if (first) {
+        first.also.push(f.id);
+        continue;
+      }
+      const ev = { ...e, feedId: f.id, feed: f.name, color: f.color, also: [] };
+      seen.set(key, ev);
+      F.events.push(ev);
+    }
   F.loadedAt = Math.max(0, ...Object.values(c).map((v) => v.at || 0));
   return F.events;
 }
@@ -182,10 +222,34 @@ function icsDate(v, params = '') {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/.exec(v);
   if (!m) return null;
   const [, y, mo, d, h, mi, s = '0', z] = m;
-  // Times with a TZID are taken as local time (campus feeds are in the student's own time zone).
-  return { date: z ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)) : new Date(+y, +mo - 1, +d, +h, +mi, +s), allDay: false };
+  if (z) return { date: new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)), allDay: false };
+  const tz = /TZID=("?)([^;:"]+)\1/.exec(params)?.[2];
+  return { date: tz ? zoned([+y, +mo, +d, +h, +mi, +s], tz) : new Date(+y, +mo - 1, +d, +h, +mi, +s), allDay: false };
 }
-const unesc = (s) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
+
+/** A wall-clock time in a named time zone (e.g. 4 pm in America/New_York) as a Date. */
+function zoned([y, mo, d, h, mi, s], tz) {
+  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    const offset = (t) => {
+      const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, +x.value]));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - t;
+    };
+    let t = wall - offset(wall);
+    t = wall - offset(t);
+    return new Date(t);
+  } catch {
+    return new Date(y, mo - 1, d, h, mi, s); // unknown zone: take it as local time
+  }
+}
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const unesc = (s) =>
+  s
+    .replace(/\\n/gi, '\n')
+    .replace(/\\([,;\\])/g, '$1')
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, n) => ENT[n])
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
 
 export function parseIcs(text) {
   const lines = text.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/);
@@ -207,6 +271,7 @@ export function parseIcs(text) {
           link: ev.URL?.v || /https?:\/\/\S+/.exec(unesc(ev.DESCRIPTION?.v || ''))?.[0] || '',
           notes: unesc(ev.DESCRIPTION?.v || '').slice(0, 1200),
           tags: ev.CATEGORIES ? unesc(ev.CATEGORIES.v).split(',').map((t) => t.trim()).slice(0, 6) : [],
+          image: ev['X-LIVEWHALE-IMAGE']?.v || '',
         });
       }
       ev = null;
@@ -233,8 +298,9 @@ export function parseRss(text) {
   };
   const out = [];
   for (const it of items) {
-    const startTxt = pick(it, ['startdate', 'start', 'dtstart', 'eventdate', 'event_date', 'begin']);
-    const endTxt = pick(it, ['enddate', 'end', 'dtend']);
+    // HoyaLink (CampusGroups) uses eventStartDateTime etc.
+    const startTxt = pick(it, ['eventstartdatetime', 'startdate', 'start', 'dtstart', 'event_date', 'begin']);
+    const endTxt = pick(it, ['eventenddatetime', 'enddate', 'end', 'dtend']);
     let start = startTxt ? new Date(startTxt) : null;
     const descHtml = pick(it, ['description', 'summary', 'content', 'encoded']);
     const desc = new DOMParser().parseFromString(descHtml, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
@@ -250,11 +316,12 @@ export function parseRss(text) {
       title: pick(it, ['title']) || '(no title)',
       start,
       end: endTxt && !isNaN(new Date(endTxt)) ? new Date(endTxt) : null,
-      allDay: !startTxt && start.getHours() === 0 && start.getMinutes() === 0,
-      place: pick(it, ['location', 'where']),
+      allDay: pick(it, ['alldayevent']) === '1' || (!startTxt && start.getHours() === 0 && start.getMinutes() === 0),
+      place: pick(it, ['location', 'eventlocation', 'where']),
+      host: pick(it, ['group']),
       link: linkEl?.getAttribute('href') || linkEl?.textContent?.trim() || '',
       notes: desc.slice(0, 1200),
-      tags: [...it.children].filter((c) => c.localName === 'category').map((c) => c.textContent.trim()).slice(0, 6),
+      tags: [...new Set([...[...it.children].filter((c) => c.localName === 'category').map((c) => c.textContent.trim()), ...pick(it, ['eventtopics']).split(',').map((t) => t.trim())])].filter(Boolean).slice(0, 6),
     });
   }
   return out;

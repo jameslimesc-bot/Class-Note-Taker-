@@ -14,7 +14,7 @@ import { renderActivities } from './activities.js';
 import { renderRegistration } from './registration.js';
 import { renderGrades } from './grades.js';
 import { renderEvents } from './discover.js';
-import { loadCachedFeeds, refreshFeeds, shownFeeds } from './feeds.js';
+import { loadCachedFeeds, refreshFeeds, shownFeeds, seedFeeds } from './feeds.js';
 
 export const TABS = [
   ['today', 'Today', 'home', renderToday],
@@ -41,6 +41,7 @@ export async function openHub(tab) {
   hubEl().hidden = false;
   $('#homeBtn')?.classList.add('active');
   await Promise.all([loadHub(), loadNotes()]);
+  seedFeeds();
   loadCachedFeeds();
   renderHub();
   if (shownFeeds().length) refreshFeeds().then(() => hub.open && refreshHub());

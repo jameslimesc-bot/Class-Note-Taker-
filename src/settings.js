@@ -44,6 +44,7 @@ export const DEFAULTS = {
   gcalAccounts: [], // extra Google accounts (read-only), e.g. a school account
   feeds: [], // event lists: [{ id, url, name, color, show }]
   feedHidden: [], // events marked "not interested"
+  feedsSeeded: false, // Georgetown lists added on first open
   gcalSync: false, // two-way sync of the hub calendar with Google Calendar (primary calendar)
   term: { name: '', start: '', end: '' }, // the current term: class meetings repeat between these dates
   gpaScale: '4.0',

@@ -1294,6 +1294,8 @@ label.btn:hover { background: var(--fill); }
 .feed-err { margin: 0 6px 4px; }
 .feed-form input[type='url'] { flex: 1 1 280px; margin: 0; }
 .feed-form .short-name { width: 160px; margin: 0; }
+.preset-box { margin: 10px 0 4px; }
+.preset-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 @media (max-width: 760px) {
   .ev-day { grid-template-columns: 1fr; gap: 4px; }
   .ev-date { flex-direction: row; gap: 6px; align-items: baseline; }
