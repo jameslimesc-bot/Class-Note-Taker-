@@ -2,7 +2,13 @@
 import { getSettings } from './settings.js';
 import { extractSections, textToSections, slidesTextToSections, canExtract } from './extract.js';
 
-const SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+export const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+// Google Calendar access is asked for only once the student turns on calendar sync.
+const scopes = () => DRIVE_SCOPES + (getSettings().gcalSync ? ` ${CAL_SCOPE}` : '');
+let granted = '';
+/** True when the current sign-in includes this permission. */
+export const hasScope = (s) => isConnected() && granted.split(' ').includes(s);
 const API = 'https://www.googleapis.com/drive/v3';
 const FOLDER = 'application/vnd.google-apps.folder';
 const GDOC = 'application/vnd.google-apps.document';
@@ -35,33 +41,35 @@ function loadGis() {
 
 export const isConnected = () => !!token && Date.now() < tokenExpiry;
 
-export async function connect({ silent = false } = {}) {
+export async function connect({ silent = false, consent = false } = {}) {
   const clientId = getSettings().googleClientId?.trim();
   if (!clientId) throw new Error('Add your Google OAuth Client ID in Settings first (see README → "Google Drive setup").');
   await loadGis();
   return new Promise((resolve, reject) => {
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: SCOPES,
+      scope: scopes(),
+      include_granted_scopes: true,
       callback: (resp) => {
         if (resp.error) return reject(new Error(resp.error_description || resp.error));
         token = resp.access_token;
         tokenExpiry = Date.now() + (Number(resp.expires_in) - 60) * 1000;
+        granted = resp.scope || scopes();
         try {
-          sessionStorage.setItem('cnt-gtoken', JSON.stringify({ token, tokenExpiry }));
+          sessionStorage.setItem('cnt-gtoken', JSON.stringify({ token, tokenExpiry, granted }));
         } catch {}
         resolve(token);
       },
       error_callback: (err) => reject(new Error(err?.message || 'Google sign-in was closed.')),
     });
-    tokenClient.requestAccessToken({ prompt: silent ? '' : undefined });
+    tokenClient.requestAccessToken({ prompt: silent ? '' : consent ? 'consent' : undefined });
   });
 }
 
 // Reuse a token from this tab session so a page reload mid-class doesn't need a new sign-in.
 try {
   const saved = JSON.parse(sessionStorage.getItem('cnt-gtoken') || 'null');
-  if (saved && Date.now() < saved.tokenExpiry) ({ token, tokenExpiry } = saved);
+  if (saved && Date.now() < saved.tokenExpiry) ({ token, tokenExpiry, granted = DRIVE_SCOPES } = saved);
 } catch {}
 
 async function ensureToken() {
@@ -69,7 +77,7 @@ async function ensureToken() {
   return connect({ silent: true });
 }
 
-async function api(path, { method = 'GET', headers = {}, body, raw = false, base = API } = {}, retry = true) {
+async function api(path, { method = 'GET', headers = {}, body, raw = false, base = API, label = 'Google Drive' } = {}, retry = true) {
   const t = await ensureToken();
   const res = await fetch(path.startsWith('http') ? path : base + path, {
     method,
@@ -78,14 +86,14 @@ async function api(path, { method = 'GET', headers = {}, body, raw = false, base
   });
   if (res.status === 401 && retry) {
     token = null;
-    return api(path, { method, headers, body, raw, base }, false);
+    return api(path, { method, headers, body, raw, base, label }, false);
   }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     try {
       msg = (await res.json()).error?.message || msg;
     } catch {}
-    throw new Error(`Google Drive: ${msg}`);
+    throw Object.assign(new Error(`${label}: ${msg}`), { status: res.status });
   }
   return raw ? res : res.json();
 }
@@ -277,3 +285,6 @@ export async function deleteFile(id) {
   await api(`/files/${id}`, { method: 'DELETE', raw: true });
 }
 export const findFolder = (name, parent) => findOrCreateFolder(name, parent);
+
+/** A request to another Google API with the same sign-in (used for Google Calendar). */
+export const googleApi = (url, opts = {}) => api(url, { label: 'Google Calendar', ...opts });

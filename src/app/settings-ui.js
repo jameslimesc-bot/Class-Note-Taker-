@@ -35,6 +35,7 @@ export const SETTING_SECTIONS = [
   ['ainotes', 'notebook', 'AI notes'],
   ['look', 'palette', 'Appearance & layout'],
   ['writing', 'pencil', 'Writing'],
+  ['hub', 'home', 'Hub & calendar'],
   ['drive', 'cloud', 'Google Drive'],
   ['data', 'database', 'Your data'],
 ];
@@ -166,6 +167,16 @@ export function settingsDialog(section) {
           </div>
         </section>
 
+        <section data-sec="hub"><h3>Hub &amp; calendar</h3>
+          <div class="set-card">
+            <label>When the app opens ${seg('hubStart', [['today', 'Show Today'], ['notes', 'Show my last lecture']], s.hubStart || 'today')}</label>
+          </div>
+          <div class="set-card">
+            ${sw('gcalSync', s.gcalSync, 'Two-way sync with Google Calendar', 'Uses your Google sign-in from Google Drive below. Enable the Google Calendar API in the same Google Cloud project (README → "Google Calendar").')}
+            <div class="row"><button type="button" id="gcalConnectBtn">Connect Google Calendar</button></div>
+          </div>
+        </section>
+
         <section data-sec="drive"><h3>Google Drive</h3>
           <div class="set-card">
             <label>OAuth Client ID <small>One-time setup, about 5 minutes (README → "Google Drive setup"). This address must be an authorized JavaScript origin: <code>${esc(location.origin)}</code></small>
@@ -267,6 +278,8 @@ export function settingsDialog(section) {
       accentColor: pick(f, 'accentColor'),
       pageWidth: f.get('pageWidth') || 'normal',
       transcriptSize: Number(f.get('transcriptSize')) || 13.5,
+      hubStart: f.get('hubStart') || 'today',
+      gcalSync: f.get('gcalSync') === 'on',
     };
   };
   let timer;
@@ -287,6 +300,7 @@ export function settingsDialog(section) {
     renderSources();
     if (!S.note?.chat.length) renderChat();
     if (before.aiNotesPlace !== next.aiNotesPlace) renderAiPlace?.();
+    if (before.gcalSync !== next.gcalSync) document.dispatchEvent(new CustomEvent(next.gcalSync ? 'cnt-hub-changed' : 'cnt-gcal-off'));
     const saved = $('#setSaved');
     if (saved) {
       saved.textContent = '✓ Saved';
@@ -316,6 +330,11 @@ export function settingsDialog(section) {
   // Save anything still pending when the dialog closes.
   $$('[data-close]', els.modalBody).forEach((b) => b.addEventListener('click', () => timer && apply(), { capture: true }));
 
+  $('#gcalConnectBtn').onclick = () => {
+    apply();
+    closeModal();
+    document.dispatchEvent(new CustomEvent('cnt-gcal-connect'));
+  };
   $('#resetLayoutBtn').onclick = () => {
     resetLayout();
     toast('Pane sizes reset');

@@ -32,8 +32,19 @@ export const DEFAULTS = {
   sttModel: 'base', // tiny | base | small (on-device Whisper)
   aiNotesAuto: true, // write AI live notes into the notes page while the transcript runs
   aiNotesEvery: 30, // seconds between AI live-note updates
-  liveModel: 'claude-haiku-5-5',
-  quickModel: '', // '' = the main model; a faster one makes Quick answers in class snappier // AI live notes and live summaries: frequent, so fast and cheap by default
+  liveModel: 'claude-haiku-5-5', // AI live notes and live summaries: frequent, so fast and cheap by default
+  quickModel: '', // '' = the main model; a faster one makes Quick answers in class snappier
+  hubStart: 'today', // what opens when the app starts: 'today' (the hub) or 'notes' (the last lecture)
+  hubTab: 'today',
+  calView: 'month',
+  calShow: null, // calendar filters (null = everything)
+  gcalTimetable: false, // also put class and activity times in Google Calendar as weekly events
+  planId: '',
+  gcalSync: false, // two-way sync of the hub calendar with Google Calendar (primary calendar)
+  term: { name: '', start: '', end: '' }, // the current term: class meetings repeat between these dates
+  gpaScale: '4.0',
+  priorGpa: '', // cumulative GPA before this term (optional)
+  priorCredits: '',
   aiNotesDetail: 'brief', // brief | balanced | detailed: how much the AI live notes say
   recColor: '', // the Record button's colour ('' = red)
   accentColor: '', // the app's accent colour ('' = blue)

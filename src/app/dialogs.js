@@ -58,6 +58,7 @@ export function shortcutsDialog() {
     ['Ctrl Alt O', 'Switch assistant: Closed ⇄ Open'],
     ['Ctrl Alt D', 'Draw view (freehand) ⇄ back'],
     ['P · H · E · V', 'In Draw view: pen · highlighter · eraser · move images'],
+    ['Ctrl Alt H', 'Home: the student hub (today, schedule, calendar, grades…)'],
     ['Ctrl Alt N', 'New lecture'],
     ['Ctrl Shift P', 'Cycle Write / Split / Read / Draw view'],
     ['Ctrl \\', 'Focus mode (hide everything but notes)'],

@@ -9,6 +9,7 @@ import {
   Folder, TriangleAlert, ExternalLink, Square, Globe, ChartColumn, Workflow, SquarePlus, WandSparkles, CloudOff, CloudAlert, CloudCheck,
   BetweenHorizontalStart, BetweenHorizontalEnd, BetweenVerticalStart, BetweenVerticalEnd, TableCellsMerge, TableCellsSplit, PanelTop,
   UserPen, Combine, Eye, Monitor, Database, SlidersHorizontal, LayoutPanelLeft,
+  House, CalendarDays, Users, ClipboardList, Award, MapPin, ChevronLeft, ChevronRight, CalendarClock, Ticket, BellRing, CircleCheck, Circle, CalendarPlus,
 } from 'lucide';
 
 const ICONS = {
@@ -28,6 +29,8 @@ const ICONS = {
   'row-above': BetweenHorizontalStart, 'row-below': BetweenHorizontalEnd, 'col-left': BetweenVerticalStart, 'col-right': BetweenVerticalEnd,
   'cells-merge': TableCellsMerge, 'cells-split': TableCellsSplit, 'header-row': PanelTop, mine: UserPen, combine: Combine,
   eye: Eye, monitor: Monitor, database: Database, sliders: SlidersHorizontal, layout: LayoutPanelLeft,
+  home: House, calendar: CalendarDays, users: Users, clipboard: ClipboardList, award: Award, place: MapPin, left: ChevronLeft, right: ChevronRight,
+  'cal-clock': CalendarClock, ticket: Ticket, bell: BellRing, 'circle-check': CircleCheck, circle: Circle, 'cal-plus': CalendarPlus,
 };
 
 const attr = (o) => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(' ');

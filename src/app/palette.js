@@ -18,6 +18,8 @@ import { aiMode, historyDialog, setAiMode, shortcutsDialog } from './dialogs.js'
 import { cleanTranscript } from './audio.js';
 import { runAiNotes } from './ainotes.js';
 import { runLive } from './livesummary.js';
+import { openHub } from '../hub/hub.js';
+import { eventDialog } from '../hub/events.js';
 import { studyHub } from './study.js';
 import { deadlinesDialog } from './deadlines.js';
 import { pomo } from './pomodoro.js';
@@ -52,6 +54,15 @@ export function commands() {
     C('cards', 'Review flashcards', flashcardsDialog, '', 'study spaced repetition'),
     C('study', 'Study: guide, practice test, study plan', studyHub, '', 'exam'),
     C('deadlines', 'Deadlines & to-dos', deadlinesDialog, '', 'assignments due'),
+    ...[
+      ['today', 'home', 'Home: Today', 'hub dashboard now next due'],
+      ['schedule', 'cal-clock', 'Home: Class schedule & timetable', 'term class times'],
+      ['calendar', 'calendar', 'Home: Calendar & events', 'month week agenda google'],
+      ['activities', 'users', 'Home: Activities, clubs & sign-ups', 'extracurricular events rsvp'],
+      ['registration', 'clipboard', 'Home: Registration planner', 'next term courses sections credits'],
+      ['grades', 'award', 'Home: Grades & GPA', 'marks scores'],
+    ].map(([tab, ic, label, words]) => C(ic, label, () => openHub(tab), tab === 'today' ? 'Ctrl Alt H' : '', words)),
+    C('plus', 'Add an event, exam or deadline', () => eventDialog({}), '', 'calendar new'),
     C(aiMode() === 'closed' ? 'globe' : 'book', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
     C('type', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),
     C('timer', pomo.running ? 'Pause focus timer' : 'Start focus timer (Pomodoro)', () => pomo.toggle(), '', 'pomodoro'),

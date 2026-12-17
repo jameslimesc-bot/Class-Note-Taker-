@@ -27,6 +27,7 @@
             <input id="noteSearch" type="search" placeholder="Search" title="Search lectures (Ctrl+Shift+F)" />
           </div>
         </div>
+        <button id="homeBtn" class="side-link home-link" title="Student hub: today, schedule, calendar, activities, registration, grades (Ctrl+Alt+H)"><i data-i="home"></i> Home</button>
         <button id="newNoteBtn" class="new-note" title="New lecture (Ctrl+Alt+N)"><i data-i="plus" data-size="15"></i> New lecture</button>
         <div id="setupCard" class="setup-card" hidden></div>
         <ul id="noteList" class="note-list"></ul>
@@ -296,6 +297,17 @@
           <span id="liveCaption" class="live-caption"></span>
         </footer>
       </main>
+
+      <section id="hub" class="hub" hidden>
+        <header class="hub-bar">
+          <button id="hubSide" class="icon-btn hub-side" title="Show sidebar"><i data-i="menu"></i></button>
+          <nav class="hub-tabs" role="tablist"></nav>
+          <span class="grow"></span>
+          <button id="gcalChip" class="gcal-chip" title="Google Calendar"></button>
+          <button id="hubClose" class="icon-btn" title="Back to your notes (Esc)"><i data-i="x"></i></button>
+        </header>
+        <div id="hubBody" class="hub-body"></div>
+      </section>
 
       <div id="panelResizer" class="resizer" title="Drag to resize (double-click to reset)"></div>
 

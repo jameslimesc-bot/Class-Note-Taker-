@@ -410,6 +410,7 @@ export async function openNote(id, { skipSave = false } = {}) {
   if (window.innerWidth < 1100) els.app.classList.remove('show-sidebar');
   restorePos(n);
   if (!['preview', 'draw'].includes(getSettings().viewMode)) els.editor.focus({ preventScroll: true });
+  document.dispatchEvent(new CustomEvent('cnt-note-opened', { detail: n }));
 }
 export async function saveNow() {
   const n = S.note;

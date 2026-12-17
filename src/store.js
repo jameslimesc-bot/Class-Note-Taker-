@@ -1,8 +1,9 @@
 // Tiny IndexedDB wrapper. All of your notes, sources and flashcards live in this browser.
 const DB_NAME = 'class-note-taker';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 // Stores included in the JSON backup. Audio recordings ('audio') are large blobs and are kept out of it.
-const STORES = ['courses', 'sources', 'notes', 'cards'];
+// 'hub' holds the student hub: events, activities, registration plans and grades (small records with a `type`).
+const STORES = ['courses', 'sources', 'notes', 'cards', 'hub'];
 // 'files' holds the original uploaded course files (for viewing them); kept out of the backup like audio.
 const ALL_STORES = [...STORES, 'audio', 'files'];
 

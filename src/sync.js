@@ -12,7 +12,7 @@ import { store, uid } from './store.js';
 
 const META_KEY = 'cnt-sync';
 const INDEX = 'index.json';
-const INLINE = ['courses', 'cards']; // small: kept inside index.json
+const INLINE = ['courses', 'cards', 'hub']; // small: kept inside index.json
 const FILES = ['notes', 'sources']; // one JSON file each
 // 'audio' (optional): one audio file each, details in index.json
 

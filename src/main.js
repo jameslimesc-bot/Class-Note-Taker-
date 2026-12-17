@@ -23,6 +23,8 @@ import { liveTick } from './app/livesummary.js';
 import { fmtCmd, onMathClick } from './app/ribbon.js';
 import { switchTab } from './app/panels.js';
 import { wire } from './app/wire.js';
+import { wireHub, hubStartup } from './hub/hub.js';
+import { loadHub } from './hub/data.js';
 import { addNoteImages, openDiagramEditor } from './app/pictures.js';
 import { addAiBelow, mergeIntoNotes } from './app/onepage.js';
 import { renderSyncBtn, syncNow } from './app/libsync.js';
@@ -164,6 +166,7 @@ window.__cntReload = async () => {
 async function init() {
   applyAppearance();
   wire();
+  wireHub();
   const s = getSettings();
   setView(s.viewMode);
   setStyle(s.answerStyle);
@@ -186,8 +189,12 @@ async function init() {
   renderSyncBtn();
   // Weekly backup (to Drive when signed in, otherwise a reminder with a one-click backup).
   setTimeout(() => weeklyBackup({ hasData: S.courses.length > 0, download, remind: (text, label, run) => toast(text, { ms: 20000, action: { label, run } }) }), 45000);
-  if (!S.courses.length) return welcome();
+  if (!S.courses.length) {
+    await loadHub();
+    return welcome();
+  }
   await selectCourse(s.lastCourseId);
+  await hubStartup();
 }
 
 /** Copy a diagnostics report (no keys, notes or transcripts) to paste into a message. */

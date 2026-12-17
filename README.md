@@ -15,6 +15,16 @@ Everything runs in your browser. Your notes, sources and flashcards are stored o
 - **✨ To text** turns your handwriting into typed Markdown notes (math becomes LaTeX). The assistant also reads your sketch page when you summarize, quiz yourself or make flashcards, and when you ask a question from the Draw view.
 - **Formatted notes, like Word or Pages.** What you see is what you get: paragraph styles (Title, Heading, Subheading, Quote, Code), fonts and sizes (the **Aa** menu), bold, italic, underline, strikethrough, text colour, highlight, alignment, bulleted, numbered and checklist items, indent, links, tables, equations (rendered with KaTeX; click one to edit it), superscript, subscript, dividers and clear formatting. Lecture templates per course (Cornell, outline, lab, problem class, reading).
 
+**🏠 Student hub: your whole school life in one place**
+Click **Home** in the sidebar (**Ctrl Alt H**). The app opens here each morning (Settings → Hub & calendar to open your last lecture instead).
+- **Today.** What's on now and next, with **Record class** and **Open notes** one click away (when a class starts, the app offers to open that course's lecture). Today's timeline, everything due this week (including the 📌 and ☐ to-dos in your notes), exams and events in the next two weeks, flashcards due across all courses, recent lectures and your GPA. Type anything into the quick-add box: *"Chem quiz Fri 2pm"*, *"Lab report due Mar 14"*, *"Career fair next Tue 10-3 sign up"*. It works out the date, time, type and course.
+- **Schedule.** Set the term dates and each course's class times (lectures, labs, tutorials). You get a weekly timetable, clashes are flagged, and the week number of the term shows on Today.
+- **Calendar.** Month, week and agenda views of classes, activities, exams, deadlines, sign-ups, to-dos and your Google Calendar. Double-click a day or time to add an event.
+- **Activities.** Clubs, teams, a job or volunteering, each with its regular times, a to-do list and its events. **Events and sign-ups** tracks talks, fairs and trips: whether you're going, and the date to register by.
+- **Registration.** Plan next term: list course options with their sections and times, mark them wishlist / planned / registered / waitlisted, see clashes, your week and your credits against a goal. Keep registration dates (they go on the calendar). Once registered, **Turn registered courses into my courses** creates them with their class times.
+- **Grades.** Weighted categories from the syllabus, every graded piece of work, the running percentage and letter per course, term and cumulative GPA, and *"what do I need on the rest for an A?"*.
+- **Two-way Google Calendar sync** (optional, see setup step 4). Events, exams, deadlines and sign-ups you add go into your Google Calendar, and changes you make there come back. Your Google events show in the hub. Optionally your timetable is added as weekly events until the term ends.
+
 **📕 Closed or 🌐 Open assistant (your choice, per course)**
 - **Closed** answers only from your course sources, your notes, sketch and transcript. If your material doesn't cover something, it says so instead of guessing. Good for exam prep and courses with their own notation.
 - **Open** uses your course material first, then adds general knowledge, clearly labelled. Optionally (Settings) it can also **search the web**, with 🌐 citations to the pages it used.
@@ -132,6 +142,14 @@ Then in each course, open **📚 Sources → ＋ Link folder**, pick the course 
 **Supported files:** PDF, Google Docs, Google Slides, Google Sheets (first sheet), Word (.docx), PowerPoint (.pptx, including speaker notes), text, Markdown, CSV and HTML. Scanned PDFs without a text layer show ⚠️ "no text". Run them through OCR first (Drive: right-click → Open with Google Docs).
 
 You can also skip Drive entirely: drop files into the Sources tab, or paste text such as an e-class announcement or the syllabus.
+
+### 4. Google Calendar (optional, for two-way sync)
+Uses the same Google Cloud project and Client ID as Drive:
+1. **APIs & Services → Library**: search **Google Calendar API** and click **Enable**.
+2. **OAuth consent screen → Data access / Scopes**: add `.../auth/calendar.events`.
+3. In the app: **Home → Google Calendar** (top right), or **⚙️ Settings → Hub & calendar → Connect Google Calendar**. Allow calendar access when Google asks.
+
+The hub uses your main (primary) calendar. It only changes events it created itself (they say "Added from Class Notes"); your other events are shown read-only. To add your class times as weekly events, set the term dates in **Home → Schedule** and tick **Add my timetable to Google Calendar**.
 
 ---
 

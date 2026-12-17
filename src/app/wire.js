@@ -94,6 +94,7 @@ export function wire() {
   $('#newNoteBtn').onclick = newNote;
   $('#noteSearch').oninput = renderNoteList;
   $('#settingsBtn').onclick = () => settingsDialog();
+  document.addEventListener('cnt-open-settings', (e) => settingsDialog(typeof e.detail === 'string' ? e.detail : e.detail?.section));
   $('#helpBtn').onclick = shortcutsDialog;
   $('#paletteBtn').onclick = () => openPalette();
   els.toast.onclick = () => (els.toast.hidden = true);
@@ -299,6 +300,9 @@ export function wire() {
     } else if (e.altKey && !mod && /^Digit[1-5]$/.test(e.code)) {
       e.preventDefault();
       switchTab(['ask', 'transcript', 'sources', 'review', 'live'][Number(e.code.slice(-1)) - 1]);
+    } else if (mod && e.altKey && e.code === 'KeyH') {
+      e.preventDefault();
+      document.getElementById('homeBtn').click();
     } else if (mod && e.altKey && e.code === 'KeyP') {
       e.preventDefault();
       playCurrentLine();
