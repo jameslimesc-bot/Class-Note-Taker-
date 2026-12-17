@@ -67,7 +67,7 @@ export function cardEditor(list, { title = 'New flashcards' } = {}) {
   };
 }
 export async function generateCards() {
-  if (!els.editor.value.trim() && !hasInk(S.note?.ink)) return toast('Write some notes first.');
+  if (!els.editor.value.trim() && !S.note?.aiNotes?.trim() && !hasInk(S.note?.ink)) return toast('Write some notes first.');
   const btn = $('#genCardsBtn');
   btn.disabled = true;
   btn.textContent = '🃏 Making flashcards…';

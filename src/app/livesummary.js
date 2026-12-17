@@ -76,21 +76,25 @@ export async function runLive({ manual = false } = {}) {
   const last = note.liveSummaries.at(-1);
   const sinceAt = last?.untilAt || 0;
   const fresh = note.transcript.filter((t) => t.at > sinceAt);
-  if (!fresh.length && !els.editor.value.trim()) return manual && toast('Nothing new to summarize yet: start recording or write some notes.');
-  if (!fresh.length && manual && last && last.notesLen === els.editor.value.length) return toast('Nothing new since the last summary.');
+  const aiLen = (note.aiNotes || '').length;
+  const aiSince = Math.min(last?.aiLen || 0, aiLen);
+  const aiNew = aiLen > aiSince && (note.aiNotes || '').slice(aiSince).trim();
+  if (!fresh.length && !aiNew && (!els.editor.value.trim() || (last && last.notesLen === els.editor.value.length)))
+    return manual && toast(last ? 'Nothing new since the last summary.' : 'Nothing new to summarize yet: start recording, or write some notes.');
   S.liveBusy = true;
   S.liveNote = note;
   if (manual) switchTab('live');
   renderLive();
   try {
     await saveNow();
-    const r = await liveSummary({ course: S.course, sources: S.sources, note: { ...note, content: els.editor.value }, transcript: note.transcript, sinceAt, previous: note.liveSummaries, focusIds: note.focusIds, aiMode: aiMode() });
+    const r = await liveSummary({ course: S.course, sources: S.sources, note: { ...note, content: els.editor.value }, transcript: note.transcript, sinceAt, aiSince, previous: note.liveSummaries, focusIds: note.focusIds, aiMode: aiMode() });
     note.liveSummaries.push({
       at: Date.now(),
       from: fresh[0]?.clock || last?.to || '00:00',
       to: fresh.at(-1)?.clock || fmtClock(elapsed()),
       untilAt: fresh.at(-1)?.at || sinceAt,
       notesLen: els.editor.value.length,
+      aiLen,
       summary: r.summary || [],
       terms: r.terms || [],
       add_to_notes: r.add_to_notes || [],

@@ -239,13 +239,16 @@ export function transcriptContext(transcript, { query = '', minutes = getSetting
 
 function liveContext({ note, transcript, selection, query = '', interim = '', whole = false, recentOnly = false }) {
   const parts = [];
+  // Study tools read all of both note sets; live questions see the latest part.
+  const mineMax = whole ? 60000 : 8000;
+  const aiMax = whole ? 60000 : 6000;
   if (note?.content?.trim()) {
     const c = note.content;
-    parts.push(`<my_notes title="${(note.title || 'Untitled').replace(/"/g, "'")}">\n${c.length > 8000 ? '…' + c.slice(-8000) : c}\n</my_notes>`);
+    parts.push(`<my_notes title="${(note.title || 'Untitled').replace(/"/g, "'")}">\n${c.length > mineMax ? '…' + c.slice(-mineMax) : c}\n</my_notes>`);
   }
   if (note?.aiNotes?.trim()) {
     const c = note.aiNotes;
-    parts.push(`<ai_live_notes note="written live from the transcript, possibly edited by the student">\n${c.length > 6000 ? '…' + c.slice(-6000) : c}\n</ai_live_notes>`);
+    parts.push(`<ai_live_notes note="written live from the transcript by AI, possibly edited by the student; part of the lecture notes">\n${c.length > aiMax ? '…' + c.slice(-aiMax) : c}\n</ai_live_notes>`);
   }
   const tr = transcriptContext(transcript, { query, whole, budget: recentOnly ? 8000 : 24000 });
   if (tr) parts.push(tr);
@@ -605,7 +608,7 @@ export const TOOLS = {
     label: 'Summarize lecture',
     style: 'deep',
     prompt:
-      'Write a clean study summary of this lecture from my notes (and the transcript, if present), using the course sources to correct and complete it. Structure: a 2-sentence overview; key concepts with one-line definitions; important formulas or facts; how this connects to earlier material; 3 things to review. Cite sources.',
+      'Write a clean study summary of this lecture from all of its notes: my own notes AND the AI notes written during the lecture (<ai_live_notes>), plus the transcript if present, using the course sources to correct and complete it. Structure: a 2-sentence overview; key concepts with one-line definitions; important formulas or facts; how this connects to earlier material; 3 things to review. Cite sources.',
   },
   gaps: {
     label: 'What did I miss?',
@@ -719,7 +722,7 @@ function sourceContext(sources, query, focusIds, { k = 16 } = {}) {
  * Summarize what happened in class since the last update.
  * Returns { summary: [bullets], terms: [{term, definition}], add_to_notes: [..], question: '' }.
  */
-export async function liveSummary({ course, sources, note, transcript, sinceAt, previous = [], focusIds = [], aiMode = 'open', signal }) {
+export async function liveSummary({ course, sources, note, transcript, sinceAt, aiSince = 0, previous = [], focusIds = [], aiMode = 'open', signal }) {
   const fresh = (transcript || []).filter((t) => t.at > (sinceAt || 0));
   const query = `${note?.title || ''} ${fresh.map((t) => t.text).join(' ')} ${(note?.content || '').slice(-1500)}`;
   const ctx = sourceContext(sources, query, focusIds, { k: 10 });
@@ -727,11 +730,13 @@ export async function liveSummary({ course, sources, note, transcript, sinceAt, 
   const parts = [];
   if (previous.length) parts.push(`<earlier_summary>\n${previous.slice(-6).map((p) => `[${p.from}–${p.to}] ${p.summary.join(' ')}`).join('\n')}\n</earlier_summary>`);
   if (fresh.length) parts.push(`<new_transcript>\n${fresh.map((t) => `[${t.clock}] ${t.text}`).join('\n')}\n</new_transcript>`);
+  const aiNew = (note?.aiNotes || '').slice(aiSince).trim();
+  if (aiNew) parts.push(`<new_ai_notes note="notes the AI wrote from the lecture since the earlier summary">\n${aiNew.slice(-12000)}\n</new_ai_notes>`);
   if (note?.content?.trim()) parts.push(`<my_notes>\n${note.content.slice(-6000)}\n</my_notes>`);
   content.push(block(parts.join('\n') || '(nothing new yet)'));
   content.push(
     block(
-      `${modeText(aiMode)}\n\nYou are writing a LIVE summary while the class is still going. Summarize only what is new since the earlier summary (the new transcript, or new notes if there is no transcript). Keep it skimmable:\n- summary: 2 to 5 short bullets of what was just covered (plain text, $math$ allowed, no leading dashes).\n- terms: key terms or formulas just introduced, each with a one-line definition as the course uses it (0 to 4).\n- add_to_notes: important points from the lecture that are missing from my notes, phrased as ready-to-paste note lines (0 to 3).\n- question: one good question I could ask the lecturer or check later, or an empty string.\nThe transcript comes from speech recognition, so fix obvious recognition errors using the course material.`,
+      `${modeText(aiMode)}\n\nYou are writing a LIVE summary while the class is still going. Summarize only what is new since the earlier summary: the new transcript and the new AI notes (or new notes of mine if there is neither). Keep it skimmable:\n- summary: 2 to 5 short bullets of what was just covered (plain text, $math$ allowed, no leading dashes).\n- terms: key terms or formulas just introduced, each with a one-line definition as the course uses it (0 to 4).\n- add_to_notes: important points from the lecture that are missing from my notes, phrased as ready-to-paste note lines (0 to 3).\n- question: one good question I could ask the lecturer or check later, or an empty string.\nThe transcript comes from speech recognition, so fix obvious recognition errors using the course material.`,
     ),
   );
   const schema = obj({ summary: arr(str), terms: arr(obj({ term: str, definition: str })), add_to_notes: arr(str), question: str });

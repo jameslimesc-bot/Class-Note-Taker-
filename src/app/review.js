@@ -86,7 +86,7 @@ export async function runReview(key) {
   if (key === 'catchup' && !note.transcript.length) {
     return toast('Catch-up needs the live transcript. Press Record to start it.', { error: true, ms: 4500 });
   }
-  if (key !== 'catchup' && !els.editor.value.trim() && !note.transcript.length && !hasInk(note.ink)) return toast('Write some notes first.');
+  if (key !== 'catchup' && !els.editor.value.trim() && !note.aiNotes?.trim() && !note.transcript.length && !hasInk(note.ink)) return toast('Write some notes first.');
   await saveNow();
   switchTab('review');
   const out = $('#reviewOut');
