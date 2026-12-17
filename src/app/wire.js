@@ -9,14 +9,11 @@ import { QUICK, explainHere, focusAsk, renderChat, sendQuestion, setAskSelection
 import { runReview } from './review.js';
 import { saveToDrive } from './sources.js';
 import { settingsDialog } from './settings-ui.js';
-import { extractDefCards, flashcardsDialog, generateCards } from './flashcards.js';
 import { aiMode, historyDialog, renderMode, setAiMode, shortcutsDialog } from './dialogs.js';
 import { inkKeys, wireInk } from './drawing.js';
 import { playCurrentLine, wireRecordings } from './audio.js';
 import { fullMarkdown, runAiNotes, wireAiNotes } from './ainotes.js';
 import { runLive, wireLive } from './livesummary.js';
-import { studyHub } from './study.js';
-import { deadlinesDialog } from './deadlines.js';
 import { pomo } from './pomodoro.js';
 import { openPalette } from './palette.js';
 import { wireSlash } from './slash.js';
@@ -98,7 +95,6 @@ export function wire() {
   $('#helpBtn').onclick = shortcutsDialog;
   $('#paletteBtn').onclick = () => openPalette();
   els.toast.onclick = () => (els.toast.hidden = true);
-  $('#cardsBtn').onclick = flashcardsDialog;
   $('#sidebarToggle').onclick = toggleSidebar;
   $('#focusBtn').onclick = () => toggleFocus();
   $('#panelToggle').onclick = () => togglePanel();
@@ -109,7 +105,6 @@ export function wire() {
   $('#classBtn').onclick = () => toggleClass();
   $('#micBtn').onclick = toggleMic;
   $('#micBtn2').onclick = toggleMic;
-  $('#catchupBtn').onclick = () => runReview('catchup');
   $('#transcriptCopy').onclick = () =>
     navigator.clipboard.writeText((S.note.transcript || []).map((t) => `[${t.clock}] ${t.text}`).join('\n')).then(() => (toast('Transcript copied'), flashOk($('#transcriptCopy'))));
   $('#transcriptClear').onclick = () => {
@@ -118,9 +113,6 @@ export function wire() {
     persistNote();
     renderTranscript();
   };
-  $('#genCardsBtn').onclick = generateCards;
-  $('#studyBtn').onclick = studyHub;
-  $('#deadlinesBtn').onclick = deadlinesDialog;
   $$('#modeSeg button').forEach((b) => (b.onclick = () => setAiMode(b.dataset.mode)));
   $('#webBtn').onclick = () => {
     const on = !getSettings().webSearch;
@@ -135,7 +127,6 @@ export function wire() {
   wireInk();
   wireRecordings();
   pomo.wire();
-  $('#extractCardsBtn').onclick = extractDefCards;
   els.title.oninput = onEdit;
   els.date.onchange = onEdit;
   els.title.onkeydown = (e) => {

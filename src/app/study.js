@@ -2,7 +2,7 @@
 import { store } from '../store.js';
 import { icon } from '../icons.js';
 import { renderMarkdown, plainWithCites, esc } from '../render.js';
-import { studyTool, STUDY, practiceTest, AI_MODES } from '../ai.js';
+import { studyTool, STUDY, practiceTest } from '../ai.js';
 import { $, $$, S, els } from '../main.js';
 import { ago, toast } from './util.js';
 import { newNote, onEdit, saveNow } from './lectures.js';
@@ -32,6 +32,8 @@ export function studyHistory() {
   }
   return lines.join('\n');
 }
+// Kept simple: the assistant chat covers the rest (connections, weak spots, plans, questions).
+const STUDY_KEEP = ['guide', 'cheatsheet'];
 export function studyHub() {
   if (!S.course) return;
   const notes = [...S.notes].sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.createdAt - b.createdAt);
@@ -43,16 +45,14 @@ export function studyHub() {
          <div class="row"><b>Lectures</b><span class="grow"></span><button class="link" id="stAll">All</button><button class="link" id="stNone">None</button></div>
          <div class="study-lectures" id="stLectures">${notes.map((n) => `<label><input type="checkbox" value="${n.id}" ${prevSel.has(n.id) ? 'checked' : ''} /> <span>${esc(n.title)}</span> <span class="muted">${esc(n.date || '')}</span></label>`).join('') || '<p class="hint">No lectures yet.</p>'}</div>
          <label class="study-exam">Exam date <input type="date" id="stExam" value="${esc(S.course.examDate || '')}" /></label>
-         <p class="hint" id="stMode"></p>
        </div>
        <div class="study-main">
-         <div class="study-tools">${Object.entries(STUDY).map(([k, t]) => `<button data-kind="${k}">${t.label}</button>`).join('')}<button data-kind="test">Practice test</button><button data-kind="teach">Teach it back</button><button data-kind="custom">Ask across lectures</button></div>
-         <div id="studyOut" class="study-out"><p class="hint">Pick lectures on the left, then a tool. <b>Study guide</b> and <b>cheat sheet</b> synthesize everything; <b>Practice test</b> is interactive and remembers what you got wrong; <b>My weak spots</b> and <b>Study plan</b> use your flashcard and test history.</p></div>
+         <div class="study-tools">${STUDY_KEEP.filter((k) => STUDY[k]).map((k) => `<button data-kind="${k}">${STUDY[k].label}</button>`).join('')}<button data-kind="test">Practice test</button></div>
+         <div id="studyOut" class="study-out"><p class="hint">Pick lectures, then a tool.</p></div>
        </div>
      </div>`,
     { wide: true },
   );
-  $('#stMode').textContent = `Assistant: ${AI_MODES[aiMode()].label} (${AI_MODES[aiMode()].hint.toLowerCase()}). Change it in the Ask panel.`;
   const picked = () => {
     const ids = $$('#stLectures input:checked').map((i) => i.value);
     S.studySel = { courseId: S.course.id, ids };

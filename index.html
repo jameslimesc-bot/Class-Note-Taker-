@@ -32,9 +32,6 @@
         <div id="setupCard" class="setup-card" hidden></div>
         <ul id="noteList" class="note-list"></ul>
         <div class="side-foot">
-          <button id="studyBtn" class="side-link"><i data-i="study"></i> Study</button>
-          <button id="cardsBtn" class="side-link"><i data-i="cards"></i> Flashcards <span id="dueCount" class="pill" title="Cards due for review"></span></button>
-          <button id="deadlinesBtn" class="side-link"><i data-i="deadlines"></i> Deadlines <span id="todoCount" class="pill"></span></button>
           <div class="side-icons">
             <div class="pomo" id="pomo">
               <button id="pomoBtn" class="icon-btn" title="Focus timer (Pomodoro). Click to start or pause"><i data-i="timer"></i> <span id="pomoTime">25:00</span> <span id="pomoPhase" class="muted"></span></button>
@@ -180,19 +177,6 @@
               <button data-cmd="clear"><i data-i="clear"></i> Clear formatting</button>
             </div>
           </div>
-          <div class="pop-wrap">
-            <button data-pop="mark" title="Study marks: important, confusing, deadline, definition, timestamp" class="mark-btn"><i data-i="star"></i><span class="lbl">Mark</span><i data-i="chevron" data-size="12"></i></button>
-            <div class="popover list-pop" data-popover="mark" hidden>
-              <button data-cmd="star"><i data-i="star"></i> Important <kbd>Alt I</kbd></button>
-              <button data-cmd="confused"><i data-i="question"></i> Confusing, explain later <kbd>Alt Q</kbd></button>
-              <button data-cmd="todo-pin"><i data-i="pin"></i> Deadline or exam info <kbd>Alt A</kbd></button>
-              <button data-cmd="def"><i data-i="book"></i> Definition (flashcard) <kbd>Alt D</kbd></button>
-              <button data-cmd="time"><i data-i="clock"></i> Timestamp <kbd>Ctrl ;</kbd></button>
-            </div>
-          </div>
-          <button data-cmd="explain" class="text-btn" title="Explain the selection or current line (Ctrl+E)"><i data-i="sparkles"></i><span class="lbl">Explain</span></button>
-          <button data-cmd="ask" class="text-btn" title="Ask about anything (Ctrl+K)"><i data-i="chat"></i><span class="lbl">Ask</span></button>
-          <button data-cmd="catchup" class="text-btn" title="What did I just miss? (Ctrl+Shift+U)"><i data-i="rewind"></i><span class="lbl">Catch up</span></button>
           <span class="grow"></span>
         </div>
 
@@ -317,9 +301,6 @@
           <button data-tab="transcript" role="tab" title="Recording, live transcript and live summary (Alt+2)">Lecture</button>
           <button data-tab="sources" role="tab" title="Course material from Google Drive or files (Alt+3)">Sources</button>
         </nav>
-        <div class="subnav" id="subAssistant">
-          <div class="seg small"><button data-sub="ask">Chat</button><button data-sub="review">Study tools</button></div>
-        </div>
 
         <section id="tab-ask" class="tab">
           <div id="chat" class="chat"></div>
@@ -357,7 +338,6 @@
         <section id="tab-transcript" class="tab" hidden>
           <div class="tab-head">
             <button id="micBtn2" class="primary">Record and transcribe</button>
-            <button id="catchupBtn" class="ghost">Catch me up</button>
             <button id="liveNowBtn" class="ghost" title="Summarize the lecture so far">Summarize</button>
             <span class="grow"></span>
             <button id="transcriptCopy" class="icon-btn" title="Copy transcript"><i data-i="copy"></i></button>
@@ -406,11 +386,6 @@
         </section>
 
         <section id="tab-review" class="tab" hidden>
-          <div class="tool-grid" id="toolGrid"></div>
-          <div class="card-gen">
-            <button id="genCardsBtn" class="ghost wide"><i data-i="cards"></i> Make flashcards from this lecture</button>
-            <button id="extractCardsBtn" class="ghost wide" title="Lines written as  term :: definition"><i data-i="book"></i> Add my "term :: definition" lines as cards</button>
-          </div>
           <div id="reviewOut" class="review-out"></div>
         </section>
 

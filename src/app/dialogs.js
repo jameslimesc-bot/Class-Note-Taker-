@@ -97,7 +97,7 @@ export function setupSteps() {
     { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material (Drive or files)', run: () => switchTab('sources') },
     { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class', run: () => toast('Press Record at the top when the lecture starts.', { ms: 5000 }) },
     { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something (Ctrl+K)', run: focusAsk },
-    { done: S.cards.length > 0, label: 'Make your first flashcards', run: () => switchTab('review') },
+    { done: S.cards.length > 0, label: 'Make your first flashcards', run: () => import('./flashcards.js').then((m) => m.generateCards()) },
   ];
 }
 export function renderSetup() {

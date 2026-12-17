@@ -16,8 +16,6 @@ export function switchTab(tab) {
   const top = TOP_TAB[tab];
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === top));
   if (top === 'transcript') $('.tabs [data-tab=transcript]').classList.remove('dot');
-  $('#subAssistant').hidden = top !== 'ask';
-  $$('#subAssistant button').forEach((b) => b.classList.toggle('active', b.dataset.sub === tab));
   if (getSettings().panelHidden) togglePanel(false);
   $$('.panel .tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   if (live) {

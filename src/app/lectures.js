@@ -518,6 +518,8 @@ export function setView(mode) {
   renderAiPlace();
   if (mode === 'ai') {
     $('.note-head [data-view=ai]').classList.remove('dot');
+    // AI notes written into your own page earlier move to the right-hand pane, so Split shows mine | AI.
+    if (S.note && els.editor.hasAiBlocks) $('#aiMoveIn').click();
     renderAiNotes();
   }
   if (mode === 'combined') {

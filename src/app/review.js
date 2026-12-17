@@ -10,7 +10,6 @@ import { bindCites, setBusy } from './chat.js';
 import { aiMode } from './dialogs.js';
 import { sketchImage } from './drawing.js';
 import { switchTab } from './panels.js';
-import { openRewrite } from './rewrite.js';
 
 // ---------- Review tools ----------
 
@@ -23,19 +22,11 @@ export const TOOL_META = {
   cleanup: { icon: 'wand', desc: 'Rewrite in one standard format (preview first)' },
 };
 export function renderReview() {
-  const grid = $('#toolGrid');
-  grid.innerHTML = '';
-  for (const [key, t] of Object.entries(TOOLS)) {
-    const m = TOOL_META[key] || { icon: 'brain', desc: '' };
-    const b = h(`<button data-tool="${key}" class="tool-card ${S.note?.reviews?.[key] ? 'done' : ''}" title="${esc(m.desc)}"><span class="tc-t">${icon(m.icon, 15)} ${esc(t.label)}</span><span class="tc-d">${esc(m.desc)}</span></button>`);
-    b.onclick = () => (key === 'cleanup' ? openRewrite() : runReview(key));
-    grid.appendChild(b);
-  }
   const out = $('#reviewOut');
   out.innerHTML = '';
   const reviews = S.note?.reviews || {};
   const order = Object.entries(reviews).sort((a, b) => b[1].at - a[1].at);
-  if (!order.length) out.innerHTML = '<p class="hint">Run a tool above during or after class. Results are saved with this lecture.</p>';
+  if (!order.length) out.innerHTML = '<p class="hint">Results from summaries and other tools (Ctrl+P) appear here and are saved with this lecture.</p>';
   for (const [key, r] of order) out.appendChild(resultEl(key, r));
 }
 export function resultEl(key, r, liveEl) {

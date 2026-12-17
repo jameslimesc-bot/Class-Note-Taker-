@@ -15,7 +15,8 @@ import { sketchImage } from './drawing.js';
 export const DAY = 86400000;
 export function renderDue() {
   const due = S.cards.filter((c) => c.due <= Date.now()).length;
-  $('#dueCount').textContent = due ? String(due) : '';
+  const el = $('#dueCount');
+  if (el) el.textContent = due ? String(due) : '';
 }
 export function schedule(card, grade) {
   // Simplified SM-2. grade: 1 again, 2 hard, 3 good, 4 easy
@@ -68,9 +69,9 @@ export function cardEditor(list, { title = 'New flashcards' } = {}) {
 }
 export async function generateCards() {
   if (!els.editor.value.trim() && !S.note?.aiNotes?.trim() && !hasInk(S.note?.ink)) return toast('Write some notes first.');
-  const btn = $('#genCardsBtn');
-  btn.disabled = true;
-  btn.textContent = '🃏 Making flashcards…';
+  if (S.cardsBusy) return;
+  S.cardsBusy = true;
+  toast('Making flashcards from this lecture…', { ms: 15000 });
   try {
     await saveNow();
     const cards = await makeFlashcards({ course: S.course, sources: S.sources, note: S.note, focusIds: S.note.focusIds, sketch: await sketchImage() });
@@ -79,8 +80,7 @@ export async function generateCards() {
   } catch (e) {
     toast(e.message, { error: true, ms: 6000 });
   } finally {
-    btn.disabled = false;
-    btn.textContent = '🃏 Make flashcards from this lecture';
+    S.cardsBusy = false;
   }
 }
 export function extractDefCards() {

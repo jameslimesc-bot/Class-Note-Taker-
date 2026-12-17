@@ -67,8 +67,10 @@ export function renderTodoCount() {
   if (!S.course) return;
   const soon = Date.now() + 7 * 86400000;
   const n = collectTodos().filter((t) => !t.done && t.date && t.date.getTime() < soon).length;
-  $('#todoCount').textContent = n ? String(n) : '';
-  $('#todoCount').title = n ? `${n} due within a week (or overdue)` : '';
+  const el = $('#todoCount');
+  if (!el) return;
+  el.textContent = n ? String(n) : '';
+  el.title = n ? `${n} due within a week (or overdue)` : '';
 }
 export function deadlinesDialog() {
   if (!S.course) return;
