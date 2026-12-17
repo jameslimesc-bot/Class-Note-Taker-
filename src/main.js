@@ -1097,8 +1097,9 @@ function showCite(c, anchor) {
   pop.innerHTML = `<div class="src">${esc(c.name || 'Source')}</div>
     <div class="where">${esc(c.where || '')}</div>
     ${quote ? `<blockquote>${esc(quote.slice(0, 900))}${quote.length > 900 ? '…' : ''}</blockquote>` : ''}
-    <div class="row">${src ? '<button data-open>Open source</button>' : '<span class="muted">Source no longer in this course.</span>'}
-    ${src?.link ? `<a href="${esc(src.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : ''}</div>`;
+    <div class="row">${src ? '<button data-open>Open source</button>' : c.driveId ? '<span class="muted">From your Google Drive</span>' : '<span class="muted">Source no longer in this course.</span>'}
+    ${src?.link || c.link ? `<a href="${esc(src?.link || c.link)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : ''}
+    ${!src && c.driveId ? `<button data-adddrive>Add to course sources</button>` : ''}</div>`;
   pop.hidden = false;
   const r = anchor.getBoundingClientRect();
   const w = Math.min(380, window.innerWidth - 20);
@@ -1106,6 +1107,61 @@ function showCite(c, anchor) {
   pop.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 260)}px`;
   const open = $('[data-open]', pop);
   if (open) open.onclick = () => viewSource(src, quote);
+  const add = $('[data-adddrive]', pop);
+  if (add) add.onclick = () => ((pop.hidden = true), addDriveFile(c.driveId));
+}
+
+/** The Google Drive tools the assistant may use (only once Drive is set up in Settings). */
+function driveForChat() {
+  if (!getSettings().googleClientId) return null;
+  return {
+    search: async (q) => {
+      await driveReady();
+      return drive.searchFiles(q);
+    },
+    read: async (ref) => {
+      await driveReady();
+      const id = drive.parseFileId(ref);
+      if (!id) throw new Error('That is not a Google Drive file id or link.');
+      const file = await drive.getFile(id);
+      return { file, sections: await drive.fetchSections(file) };
+    },
+  };
+}
+/** Drive needs a sign-in now and then; ask once, from a button, since browsers block pop-ups that weren't clicked. */
+async function driveReady() {
+  if (drive.isConnected()) return;
+  try {
+    await drive.connect({ silent: true });
+  } catch {
+    toast('Sign in to Google Drive so the assistant can read your files.', { ms: 12000, action: { label: 'Sign in', run: () => drive.connect().then(() => toast('Google Drive connected. Ask again.')).catch((e) => toast(e.message, { error: true })) } });
+    throw new Error("Google Drive isn't signed in right now. Tell the student to press Sign in on the message at the bottom of the screen, then ask again.");
+  }
+}
+
+/** Add one Drive file (by id or link) to this course's sources. */
+async function addDriveFile(ref) {
+  const course = S.course;
+  try {
+    await driveReady();
+    const id = drive.parseFileId(ref) || drive.parseFolderId(ref);
+    if (!id) return toast('Paste a Google Docs, Slides, Sheets or Drive file link.', { error: true });
+    const f = await drive.getFile(id);
+    if (f.mimeType === 'application/vnd.google-apps.folder') return linkFolder({ id: f.id, name: f.name });
+    if (!drive.isUsable(f)) return toast(`${f.name} can't be read as text.`, { error: true });
+    toast(`Reading ${f.name} from Drive…`, { ms: 20000 });
+    const sections = await drive.fetchSections(f);
+    const prev = S.sources.find((s) => s.driveId === f.id);
+    const src = { id: prev?.id || uid(), courseId: course.id, name: f.name, path: '', origin: 'drive', driveId: f.id, single: true, mimeType: f.mimeType, modifiedTime: f.modifiedTime, link: f.webViewLink, sections, error: sections.length ? '' : 'No text found', addedAt: prev?.addedAt || Date.now(), updatedAt: Date.now() };
+    await store.put('sources', src);
+    course.driveFiles = [...new Set([...(course.driveFiles || []), f.id])];
+    await store.put('courses', course);
+    if (S.course === course) S.sources = S.sources.filter((s) => s.id !== src.id).concat(src);
+    renderSources();
+    toast(`Added ${f.name} to this course's sources`);
+  } catch (e) {
+    toast(e.message, { error: true, ms: 7000 });
+  }
 }
 document.addEventListener('click', (e) => {
   if (!els.citePop.hidden && !els.citePop.contains(e.target)) els.citePop.hidden = true;
@@ -1168,6 +1224,7 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
       style,
       aiMode: askMode(),
       sketch: sketchOverride ?? (getSettings().viewMode === 'draw' ? await sketchImage() : null),
+      drive: driveForChat(),
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
         cancelAnimationFrame(raf);
@@ -1175,7 +1232,7 @@ async function sendQuestion(question, { style, selection, sketch: sketchOverride
           const stick = els.chat.scrollHeight - els.chat.scrollTop - els.chat.clientHeight < 60;
           $('.body', live).innerHTML = renderMarkdown(text, { cites });
           $('.body', live).classList.toggle('typing', status !== 'done');
-          $('.status-line', live).textContent = status === 'searching' ? 'Searching the web…' : status === 'thinking' && !text ? 'Thinking…' : '';
+          $('.status-line', live).textContent = { searching: 'Searching the web…', 'searching-drive': 'Searching your Google Drive…', 'reading-drive': 'Reading a file from your Google Drive…' }[status] || (status === 'thinking' && !text ? 'Thinking…' : '');
           bindCites(live, cites);
           if (stick) els.chat.scrollTop = els.chat.scrollHeight;
         });
@@ -1369,9 +1426,10 @@ function renderSources() {
   const sorted = [...S.sources].sort((a, b) => Number(focus.has(b.id)) - Number(focus.has(a.id)) || (a.path || '').localeCompare(b.path || '') || a.name.localeCompare(b.name));
   v.innerHTML = `
     <div class="box">
-      <h4>Google Drive folders <button class="link" id="addFolderBtn">＋ Link folder</button></h4>
+      <h4>Google Drive <span><button class="link" id="addDriveFileBtn">＋ Add a file</button> <button class="link" id="addFolderBtn">＋ Link folder</button></span></h4>
       ${folders.length ? folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder where you keep this course\'s files. Every file inside it is read, sub-folders included, and new files are picked up when you sync.</p>'}
-      ${folders.length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
+      ${(S.course.driveFiles || []).length ? `<p class="hint">${S.course.driveFiles.length} single file${S.course.driveFiles.length === 1 ? '' : 's'} added from Drive.</p>` : ''}
+      ${folders.length || (S.course.driveFiles || []).length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
     </div>
     <div class="box">
       <h4>Add from this computer <button class="link" id="pasteSrcBtn">Paste text</button></h4>
@@ -1403,6 +1461,10 @@ function renderSources() {
     </div>`;
 
   $('#addFolderBtn').onclick = folderPicker;
+  $('#addDriveFileBtn').onclick = () => {
+    const link = prompt('Paste the link to a Google Doc, Slides, Sheet or Drive file (a folder link works too):');
+    if (link?.trim()) addDriveFile(link.trim());
+  };
   $$('[data-unlink]', v).forEach(
     (b) =>
       (b.onclick = async () => {
@@ -1453,6 +1515,10 @@ function renderSources() {
       if (!confirm(`Remove "${s.name}" from this course?${s.origin === 'drive' ? ' (It will come back on the next sync unless you remove it from the Drive folder.)' : ''}`)) return;
       await store.del('sources', s.id);
       store.del('files', s.id).catch(() => {});
+      if (s.single && S.course.driveFiles?.includes(s.driveId)) {
+        S.course.driveFiles = S.course.driveFiles.filter((x) => x !== s.driveId);
+        await store.put('courses', S.course);
+      }
       S.sources = S.sources.filter((x) => x.id !== s.id);
       if (S.srcWin?.id === s.id) closeSourceWindow();
       renderSources();
@@ -1705,9 +1771,19 @@ async function syncDrive() {
     const byDrive = new Map(existing.filter((s) => s.driveId).map((s) => [s.driveId, s]));
     const files = [];
     const skipped = [];
-    for (const folder of course.driveFolders) {
+    for (const folder of course.driveFolders || []) {
       setProg(0, 0, `Listing files in ${folder.name}…`);
       for (const f of await drive.listFolderFiles(folder.id, '', 0, new Set(), skipped)) files.push({ ...f, folderId: folder.id, path: `${folder.name}/${f.path}` });
+    }
+    for (const id of course.driveFiles || []) {
+      try {
+        const f = await drive.getFile(id);
+        files.push({ ...f, folderId: null, path: '' });
+      } catch {
+        /* no longer shared with you or deleted: keep the last copy */
+        const prev = existing.find((s) => s.driveId === id);
+        if (prev) files.push({ id, name: prev.name, mimeType: prev.mimeType, modifiedTime: prev.modifiedTime, webViewLink: prev.link, folderId: null, path: '' });
+      }
     }
     const todo = files.filter((f) => byDrive.get(f.id)?.modifiedTime !== f.modifiedTime);
     let done = 0;
@@ -2206,6 +2282,7 @@ function settingsDialog(section) {
     try {
       await testKey();
       e.target.textContent = '✓ Works';
+      flashOk(e.target);
     } catch (err) {
       e.target.textContent = 'Test';
       toast(err.status === 401 ? 'That API key was rejected.' : err.message, { error: true, ms: 6000 });
@@ -4722,8 +4799,60 @@ window.__cntReload = async () => {
   location.reload();
 };
 
+/** Click feedback: a ripple from where you pressed, and a pop when a toggle switches on. */
+function wireClickFeedback() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const b = e.target.closest('button, .btn, label.btn, .tabs button');
+      if (!b || b.disabled || b.closest('.rich, .toolbar .text-btn, .ProseMirror')) return;
+      const r = b.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return;
+      const host = document.createElement('div');
+      host.className = 'ripple-host';
+      const cs = getComputedStyle(b);
+      Object.assign(host.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: cs.borderRadius, color: cs.color });
+      const size = Math.hypot(r.width, r.height) * 2;
+      const dot = document.createElement('span');
+      Object.assign(dot.style, { width: `${size}px`, height: `${size}px`, left: `${e.clientX - r.left - size / 2}px`, top: `${e.clientY - r.top - size / 2}px` });
+      host.appendChild(dot);
+      // Inside a dialog the ripple must live in the dialog (top layer) to be seen.
+      (b.closest('dialog[open]') || document.body).appendChild(host);
+      setTimeout(() => host.remove(), 600);
+    },
+    { passive: true },
+  );
+  // Pop: switches, stars, segmented choices and swatches as they become active.
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('input.switch:checked, input[type=checkbox]:checked')) bump(t);
+    if (t.matches('.set-seg input, .swatch input')) bump(t.nextElementSibling || t);
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.star, .seg button, [data-star], #webBtn, .mark-btn');
+    if (b) setTimeout(() => bump(b), 0);
+  });
+}
+function bump(el) {
+  if (!el) return;
+  el.classList.remove('pop');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('pop');
+  setTimeout(() => el.classList.remove('pop'), 350);
+}
+/** A short green flash on a button when the thing it started has finished. */
+function flashOk(el) {
+  if (!el) return;
+  el.classList.remove('flash-ok');
+  void el.offsetWidth;
+  el.classList.add('flash-ok');
+  setTimeout(() => el.classList.remove('flash-ok'), 750);
+}
+
 function wire() {
   wireTableBar();
+  wireClickFeedback();
   wireResizers();
   // Any part of the app that fails to load because a newer version was published meanwhile.
   window.addEventListener('vite:preloadError', () => {
@@ -4754,7 +4883,7 @@ function wire() {
   $('#micBtn2').onclick = toggleMic;
   $('#catchupBtn').onclick = () => runReview('catchup');
   $('#transcriptCopy').onclick = () =>
-    navigator.clipboard.writeText((S.note.transcript || []).map((t) => `[${t.clock}] ${t.text}`).join('\n')).then(() => toast('Transcript copied'));
+    navigator.clipboard.writeText((S.note.transcript || []).map((t) => `[${t.clock}] ${t.text}`).join('\n')).then(() => (toast('Transcript copied'), flashOk($('#transcriptCopy'))));
   $('#transcriptClear').onclick = () => {
     if (!confirm('Clear this lecture\'s transcript?')) return;
     S.note.transcript = [];

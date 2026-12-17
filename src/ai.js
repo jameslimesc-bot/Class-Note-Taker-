@@ -22,6 +22,7 @@ function systemPrompt(course) {
     'How to answer:',
     "- Ground factual claims in the course sources, which arrive as search results, and cite them. The sources are the authority for this course: prefer their definitions, notation and terminology over general conventions, and point out when the course's usage differs from the common one.",
     '- Each request says whether the student chose CLOSED mode (course material only) or OPEN mode (course material first, outside knowledge allowed). Follow that choice exactly.',
+    "- If tools for the student's Google Drive are available, use them to find and read their own documents when a question refers to one (including a pasted Docs or Drive link) or when the course sources don't cover it. Never claim you cannot access their Drive while those tools are available.",
     "- A <live_context> block may contain the student's own notes for this lecture and a live speech-recognition transcript of what the lecturer said recently (expect recognition errors). Use it to work out what is being discussed right now and to resolve references such as \"this\" or \"what he just said\". It is context, not a source to cite.",
     "- An attached image labelled as the student's sketch page is their handwritten notes and drawings for this lecture. Read it like notes (handwriting, diagrams, annotations on pasted slides).",
     '- Teach, do not just tell: when it helps understanding, connect the idea to what came earlier in the course or give a quick intuition or example.',
@@ -70,8 +71,8 @@ const imageBlock = (dataUrl) => {
 function withoutWeb(content) {
   if (!Array.isArray(content)) return content;
   const out = content
-    .filter((b) => b.type !== 'server_tool_use' && !/_tool_result$/.test(b.type || ''))
-    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type !== 'search_result_location') ? { type: 'text', text: b.text } : b));
+    .filter((b) => b.type !== 'server_tool_use' && b.type !== 'tool_use' && !/_tool_result$/.test(b.type || ''))
+    .map((b) => (b.type === 'text' && b.citations?.some((c) => c.type !== 'search_result_location' || /^drive:/.test(c.source || '')) ? { type: 'text', text: b.text } : b));
   return out.some((b) => b.type === 'text' && b.text?.trim()) ? out : [{ type: 'text', text: '(answer)' }];
 }
 
@@ -209,7 +210,7 @@ function requestParams({ course, messages, effort, maxTokens = 16000, extra = {}
  * Stream one request. `onUpdate({text, cites, status})` fires as text arrives.
  * Resolves with { content (raw blocks to replay), text, cites }.
  */
-export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {}) {
+export async function streamAnswer(params, sourceMap, { onUpdate, signal, clientTools } = {}) {
   const anthropic = client();
   let text = '';
   const cites = [];
@@ -237,6 +238,7 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {})
         if (t === 'text') status = 'writing';
         else if (t === 'thinking') status = 'thinking';
         else if (t === 'server_tool_use') status = 'searching';
+        else if (t === 'tool_use') status = ev.content_block.name === 'drive_read' ? 'reading-drive' : 'searching-drive';
         else continue;
         emit();
       } else if (ev.type === 'content_block_delta') {
@@ -249,6 +251,8 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {})
             const info = sourceMap[c.source] || {};
             cite(`${info.sourceId || c.source}:${c.start_block_index}-${c.end_block_index}`, () => ({
               sourceId: info.sourceId,
+              link: info.link,
+              driveId: info.driveId,
               name: info.name || c.title,
               title: c.title,
               where: (info.labels || []).slice(c.start_block_index, c.end_block_index).filter(Boolean).join(', '),
@@ -267,13 +271,36 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal } = {})
     return stream.finalMessage();
   };
 
-  // Server tools (web search) can pause a long turn; continue it a few times.
+  // Server tools (web search) can pause a long turn; client tools (Google Drive) run here and the turn continues.
   const run = async (p) => {
-    let msg = await runOnce(p);
-    const content = [...msg.content];
-    for (let i = 0; i < 3 && msg.stop_reason === 'pause_turn'; i++) {
-      msg = await runOnce({ ...p, messages: [...p.messages, { role: 'assistant', content: [...content] }] });
+    let messages = p.messages;
+    const content = [];
+    let msg;
+    for (let i = 0; i < 10; i++) {
+      msg = await runOnce({ ...p, messages });
       content.push(...msg.content);
+      if (msg.stop_reason === 'pause_turn') {
+        messages = [...messages, { role: 'assistant', content: msg.content }];
+        continue;
+      }
+      if (msg.stop_reason === 'tool_use' && clientTools) {
+        const uses = msg.content.filter((b) => b.type === 'tool_use');
+        const results = await Promise.all(
+          uses.map(async (u) => {
+            try {
+              const r = await clientTools.run(u.name, u.input || {});
+              Object.assign(sourceMap, r.map || {});
+              return { type: 'tool_result', tool_use_id: u.id, content: r.content };
+            } catch (e) {
+              return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: String(e?.message || e) };
+            }
+          }),
+        );
+        if (text && !/\n\n$/.test(text)) text += '\n\n';
+        messages = [...messages, { role: 'assistant', content: msg.content }, { role: 'user', content: results }];
+        continue;
+      }
+      break;
     }
     return { ...msg, content };
   };
@@ -336,13 +363,68 @@ function friendlyError(e) {
   return e instanceof Error ? e : new Error(String(e));
 }
 
+// ---------- Google Drive tools for the chat ----------
+
+const DRIVE_TOOLS = [
+  {
+    name: 'drive_search',
+    description:
+      "Search the student's whole Google Drive (every file they can open, not only this course's sources) by words in a file's name or contents. Use it when the student mentions a document, doc, slides, sheet or file in their Drive that is not among the course sources, asks you to find or look something up in their Drive, or when the course sources don't cover a question that their own files might. Returns up to 12 files with their ids.",
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few distinctive words (a title or a phrase likely to be inside the file).' } }, required: ['query'], additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: 'drive_read',
+    description:
+      "Read the text of one Google Drive file (Google Docs, Slides, Sheets, PDF, Word, PowerPoint, text). Pass a file id from drive_search, or a Google Docs / Drive link the student pasted. Cite what you use from it.",
+    input_schema: { type: 'object', properties: { file: { type: 'string', description: 'The file id, or a docs.google.com / drive.google.com link.' } }, required: ['file'], additionalProperties: false },
+    strict: true,
+  },
+];
+
+const DRIVE_READ_LIMIT = 120000; // characters of one file sent back to the model
+
+async function runDriveTool(drive, name, input) {
+  if (name === 'drive_search') {
+    const files = await drive.search(String(input.query || ''));
+    if (!files.length) return { content: `No files in the student's Drive match "${input.query}". Try other words.` };
+    return {
+      content: files
+        .map((f) => `- ${f.name} | id: ${f.id} | ${f.mimeType.replace('application/vnd.google-apps.', 'Google ')} | modified ${String(f.modifiedTime || '').slice(0, 10)}`)
+        .join('\n'),
+    };
+  }
+  if (name === 'drive_read') {
+    const { file, sections } = await drive.read(String(input.file || ''));
+    let used = 0;
+    const parts = [];
+    for (const s of sections) {
+      if (used >= DRIVE_READ_LIMIT) break;
+      const text = s.text.slice(0, DRIVE_READ_LIMIT - used);
+      used += text.length;
+      parts.push({ label: s.label, text });
+    }
+    if (!parts.length) return { content: `"${file.name}" has no readable text (it may be scanned or image-only).` };
+    const key = `drive:${file.id}`;
+    const block = {
+      type: 'search_result',
+      source: key,
+      title: file.name,
+      content: parts.map((p) => ({ type: 'text', text: p.label ? `[${p.label}]\n${p.text}` : p.text })),
+      citations: { enabled: true },
+    };
+    return { content: [block], map: { [key]: { name: file.name, labels: parts.map((p) => p.label), link: file.webViewLink, driveId: file.id } } };
+  }
+  throw new Error(`Unknown tool ${name}`);
+}
+
 // ---------- Chat (per lecture thread, append-only so caching works) ----------
 
 /**
  * Ask a question in the lecture's chat thread.
  * thread: [{role, api (content sent/received), display}] persisted on the note.
  */
-export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, onUpdate, signal }) {
+export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, drive, onUpdate, signal }) {
   const s = getSettings();
   style = style || s.answerStyle;
   const mode = contextMode(sources);
@@ -396,17 +478,19 @@ export async function ask({ course, sources, note, transcript, thread, question,
     );
   }
 
-  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: web ? { tools: [web] } : {} });
+  const tools = [...(drive ? DRIVE_TOOLS : []), ...(web ? [web] : [])];
+  const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: tools.length ? { tools } : {} });
+  const clientTools = drive ? { run: (name, input) => runDriveTool(drive, name, input) } : null;
   let result;
   let fresh = false;
   try {
-    result = await streamAnswer(params, sourceMap, { onUpdate, signal });
+    result = await streamAnswer(params, sourceMap, { onUpdate, signal, clientTools });
   } catch (e) {
     // The saved conversation can't be replayed (e.g. it was written by another model or feature set):
     // answer this question on its own rather than failing every question in this lecture.
     if (e.status !== 400 || messages.length < 2) throw e;
     const only = isFirst || !full ? messages[messages.length - 1] : { role: 'user', content: [...full.blocks, ...messages[messages.length - 1].content] };
-    result = await streamAnswer({ ...params, messages: [only] }, sourceMap, { onUpdate, signal });
+    result = await streamAnswer({ ...params, messages: [only] }, sourceMap, { onUpdate, signal, clientTools });
     fresh = true;
   }
 

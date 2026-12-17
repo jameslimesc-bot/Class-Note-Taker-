@@ -92,7 +92,7 @@ async function api(path, { method = 'GET', headers = {}, body, raw = false, base
 
 const FIELDS = 'id,name,mimeType,modifiedTime,size,parents,shortcutDetails,webViewLink';
 
-async function list(q, { orderBy = 'folder,name', pageSize = 200 } = {}) {
+async function list(q, { orderBy = 'folder,name', pageSize = 200, max = Infinity } = {}) {
   const files = [];
   let pageToken = '';
   do {
@@ -100,16 +100,32 @@ async function list(q, { orderBy = 'folder,name', pageSize = 200 } = {}) {
       q,
       fields: `nextPageToken,files(${FIELDS})`,
       pageSize: String(pageSize),
-      orderBy,
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
     });
+    if (orderBy) params.set('orderBy', orderBy); // not allowed with full-text queries
     if (pageToken) params.set('pageToken', pageToken);
     const r = await api(`/files?${params}`);
     files.push(...r.files);
     pageToken = r.nextPageToken;
-  } while (pageToken);
-  return files;
+  } while (pageToken && files.length < max);
+  return files.slice(0, max);
+}
+
+/** Search every file the student can open in Drive, by name or by the words inside. */
+export async function searchFiles(query, max = 12) {
+  const safe = String(query || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").trim();
+  if (!safe) return [];
+  const files = await list(`(name contains '${safe}' or fullText contains '${safe}') and trashed=false and mimeType != '${FOLDER}'`, { orderBy: null, pageSize: max, max });
+  return files.filter(isUsable);
+}
+
+/** A Drive file id from a Docs/Slides/Sheets/Drive link, or the id itself. */
+export function parseFileId(input) {
+  const s = String(input || '').trim();
+  const m = s.match(/\/d\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
+  if (m) return m[1];
+  return /^[\w-]{10,}$/.test(s) ? s : null;
 }
 
 /** Folders inside a folder ('root' for My Drive, 'shared' for Shared with me). */
