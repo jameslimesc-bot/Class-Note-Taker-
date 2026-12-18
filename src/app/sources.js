@@ -26,26 +26,28 @@ export function renderSources() {
   const folders = S.course.driveFolders || [];
   const focus = new Set(S.note?.focusIds || []);
   const sorted = [...S.sources].sort((a, b) => Number(focus.has(b.id)) - Number(focus.has(a.id)) || (a.path || '').localeCompare(b.path || '') || a.name.localeCompare(b.name));
+  const files = (S.course.driveFiles || []).length;
   v.innerHTML = `
     <div class="box">
-      <h4>Google Drive <span><button class="link" id="addDriveFileBtn">＋ Add a file</button> <button class="link" id="addFolderBtn">＋ Link folder</button></span></h4>
-      ${folders.length ? folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">✕</button></div>`).join('') : '<p class="hint">Link the Drive folder where you keep this course\'s files. Every file inside it is read, sub-folders included, and new files are picked up when you sync.</p>'}
-      ${(S.course.driveFiles || []).length ? `<p class="hint">${S.course.driveFiles.length} single file${S.course.driveFiles.length === 1 ? '' : 's'} added from Drive.</p>` : ''}
-      ${folders.length || (S.course.driveFiles || []).length ? `<div class="row"><button class="primary" id="syncBtn" ${S.syncing ? 'disabled' : ''}>${S.syncing ? 'Syncing…' : '⟳ Sync now'}</button><span class="muted">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
-    </div>
-    <div class="box">
-      <h4>Add from this computer <button class="link" id="pasteSrcBtn">Paste text</button></h4>
-      <div class="drop-zone" id="dropZone">Drop files or whole folders here.<br />
-        <span class="row" style="justify-content:center;margin-top:8px">
-          <label class="btn">${icon('folder', 14)} Choose folder<input type="file" id="dirInput" webkitdirectory multiple hidden /></label>
-          <label class="btn">${icon('file', 14)} Choose files<input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.csv,.html,.htm,.tex,.json" /></label>
+      <h4>Add material</h4>
+      <div class="drop-zone" id="dropZone">
+        <span class="src-add">
+          <button class="btn" id="addFolderBtn" title="Link a Google Drive folder: every file in it is read, and new files come in when you sync">${icon('cloud', 14)} Drive folder</button>
+          <button class="btn" id="addDriveFileBtn" title="Add one Google Doc, Slides, Sheet or Drive file by its link">${icon('link', 14)} Drive file</button>
+          <label class="btn" title="PDF, Word, PowerPoint, text">${icon('file', 14)} Files<input type="file" id="fileInput" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.csv,.html,.htm,.tex,.json" /></label>
+          <label class="btn" title="Every file inside, sub-folders included">${icon('folder', 14)} Folder<input type="file" id="dirInput" webkitdirectory multiple hidden /></label>
+          <button class="btn" id="pasteSrcBtn">${icon('clipboard', 14)} Paste</button>
         </span>
-        <span class="hint">Every PDF, Word, PowerPoint and text file inside is read, sub-folders included.</span></div>
+        <span class="hint">or drop files here</span>
+      </div>
+      ${folders.map((f) => `<div class="row"><span>${icon('folder', 14)} ${esc(f.name)}</span><span class="grow"></span><button class="icon-btn" data-unlink="${f.id}" title="Unlink">${icon('x', 14)}</button></div>`).join('')}
+      ${files ? `<p class="hint">${files} file${files === 1 ? '' : 's'} added from Drive.</p>` : ''}
+      ${folders.length || files ? `<div class="row"><button id="syncBtn" ${S.syncing ? 'disabled' : ''}>${icon('refresh', 14)} ${S.syncing ? 'Syncing…' : 'Sync'}</button><span class="muted small">Last sync: ${ago(S.course.lastSync)}</span></div><div class="progress" id="syncProg" ${S.syncing ? '' : 'hidden'}><div style="width:0"></div></div><div class="hint" id="syncMsg"></div>` : ''}
     </div>
-    <div class="box">
-      <h4>${S.sources.length} sources · ${kChars(total)} characters</h4>
-      <p class="hint">Star the material for <b>this lecture</b> (today's slides, the reading). Starred sources are prioritized in answers and used for "What did I miss?". ${mode === 'retrieval' ? 'Your course is large, so the assistant searches for the most relevant passages for each question.' : 'Your course is small enough that the assistant reads every source for each question (cached, so it stays fast and cheap).'}</p>
-      <input type="search" id="srcFilter" placeholder="Filter sources…" />
+    <div class="box" ${S.sources.length ? '' : 'hidden'}>
+      <h4>${S.sources.length} source${S.sources.length === 1 ? '' : 's'} <span class="muted small" style="font-weight:400">${kChars(total)} characters · ${mode === 'retrieval' ? 'searched per question' : 'all read per question'}</span></h4>
+      <p class="hint">${icon('star', 11)} Star today's slides or reading: they're used first.</p>
+      <input type="search" id="srcFilter" placeholder="Filter sources…" ${S.sources.length > 8 ? '' : 'hidden'} />
       <div class="src-list" id="srcList">
         ${sorted
           .map(

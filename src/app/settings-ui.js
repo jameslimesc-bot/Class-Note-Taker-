@@ -92,8 +92,10 @@ export function settingsDialog(section) {
             <label>Anthropic API key <small>Stored only in this browser. Get one at console.anthropic.com.</small>
               <div class="row"><input type="password" name="anthropicKey" value="${esc(s.anthropicKey)}" placeholder="sk-ant-…" style="flex:1" autocomplete="off" /><button type="button" id="testKeyBtn">Test</button></div></label>
             <label>Model for answers and study tools<select name="model">${MODELS.map((m) => opt(m.id, m.label, s.model)).join('')}</select></label>
-            <label>Model for Quick answers <small>Quick is the in-class style. A faster model answers sooner; Deep answers and study tools always use the model above.</small><select name="quickModel"><option value="" ${s.quickModel ? '' : 'selected'}>Same as above</option>${MODELS.map((m) => opt(m.id, m.label, s.quickModel || '-')).join('')}</select></label>
-            <label>Model for live notes while recording <small>Runs every ~30 seconds, so a fast, cheap model is best. Haiku costs a small fraction of Opus.</small><select name="liveModel">${MODELS.map((m) => opt(m.id, m.label, s.liveModel || s.model)).join('')}</select></label>
+            <details class="set-more"><summary>Other models <small>Quick answers and live notes</small></summary>
+            <label>Model for Quick answers <small>A faster model answers sooner in class. Deep answers and study tools use the model above.</small><select name="quickModel"><option value="" ${s.quickModel ? '' : 'selected'}>Same as above</option>${MODELS.map((m) => opt(m.id, m.label, s.quickModel || '-')).join('')}</select></label>
+            <label>Model for live notes while recording <small>Runs every ~30 seconds: a fast, cheap model is best.</small><select name="liveModel">${MODELS.map((m) => opt(m.id, m.label, s.liveModel || s.model)).join('')}</select></label>
+            </details>
           </div>
           <div class="set-card">
             <label>Default mode for new courses <small>Each course can override this.</small>
@@ -228,9 +230,10 @@ export function settingsDialog(section) {
     let any = false;
     $$('.set-body > section', box).forEach((x) => {
       let hit = 0;
-      $$('.set-card > label, .set-card > .sw-row, .set-card > .row, .set-card > div', x).forEach((row) => {
+      $$('.set-card > label, .set-card > .sw-row, .set-card > .row, .set-card > div, .set-card > details', x).forEach((row) => {
         const m = row.textContent.toLowerCase().includes(q);
         row.hidden = !m;
+        if (m && row.tagName === 'DETAILS') row.open = true;
         hit += m;
       });
       x.hidden = !hit;

@@ -88,7 +88,7 @@ export function courseDialog(course) {
     if (isNew) {
       await selectCourse(course.id);
       switchTab('sources');
-      toast('Course created. Link a Google Drive folder or upload files in the Sources tab.');
+      toast('Course created. Add its slides and readings in Sources.');
     } else {
       S.course = course;
       renderCourses();

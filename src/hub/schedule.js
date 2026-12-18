@@ -66,10 +66,10 @@ export function renderSchedule(box) {
         <label>Classes end<input type="date" name="end" value="${esc(t.end)}" /></label>
         ${gcalOn() ? `<label class="check"><input type="checkbox" name="gcalTimetable" ${s.gcalTimetable ? 'checked' : ''} /> Add my timetable to Google Calendar <small>(weekly until the term ends)</small></label>` : ''}
       </form>
-      <p class="muted small">Class and activity times repeat every week between these dates. Without dates they repeat every week.</p>
+      <p class="muted small">Class times repeat weekly between these dates.</p>
     </div>
     ${cl.length ? `<div class="hub-card warn-card">${icon('warn', 15)} <b>Time clash${cl.length > 1 ? 'es' : ''}:</b> ${cl.map((x) => `${esc(x.a.owner.name)} and ${esc(x.b.owner.name)} (${esc(meetingText(x.a.m))})`).join('; ')}</div>` : ''}
-    <div class="hub-card">${list.length ? timetableHtml(list, { clashSet }) : '<p class="muted">No class times yet. Add them to each course below.</p>'}</div>
+    ${list.length ? `<div class="hub-card">${timetableHtml(list, { clashSet })}</div>` : ''}
     <div class="hub-card"><h3>${icon('book', 15)} Courses</h3>
       <div class="course-times">${H.courses
         .map(

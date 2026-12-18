@@ -92,13 +92,13 @@ export function wire() {
   $('#noteSearch').oninput = renderNoteList;
   $('#settingsBtn').onclick = () => settingsDialog();
   document.addEventListener('cnt-open-settings', (e) => settingsDialog(typeof e.detail === 'string' ? e.detail : e.detail?.section));
-  $('#helpBtn').onclick = shortcutsDialog;
-  $('#paletteBtn').onclick = () => openPalette();
+
+
   els.toast.onclick = () => (els.toast.hidden = true);
   $('#sidebarToggle').onclick = toggleSidebar;
-  $('#focusBtn').onclick = () => toggleFocus();
+
   $('#panelToggle').onclick = () => togglePanel();
-  $('#themeBtn').onclick = toggleTheme;
+
   $('#sideScrim').onclick = () => els.app.classList.remove('show-sidebar');
   // Moving between window sizes: don't leave the drawer open or a stale layout behind.
   matchMedia('(max-width: 1100px)').addEventListener?.('change', () => els.app.classList.remove('show-sidebar', 'no-sidebar'));

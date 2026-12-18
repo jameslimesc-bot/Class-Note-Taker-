@@ -170,6 +170,7 @@ export function appendTranscriptLine(t) {
   const box = $('#transcript');
   box.querySelector('p.muted')?.remove();
   $('#speechHint').hidden = true;
+  $('.tr-search')?.removeAttribute('hidden');
   const sc = $('#transcriptScroll');
   const nearBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const when = t.start || t.at;
@@ -204,10 +205,11 @@ export function renderTranscript() {
   $('#transcript').innerHTML = '';
   $('#transcript')._words = 0;
   $('#trCount').textContent = '';
-  $('#speechHint').textContent = `Press Record to record the lecture and transcribe it live (${sttEngine() === 'browser' ? 'browser speech service, switching to on-device if it fails' : 'on-device: the first time, the speech model downloads once'}). Click a sentence to add it to your notes, or a time to replay the audio from there.`;
+  $('#speechHint').textContent = `Press Record class and the lecture is transcribed here as it happens${sttEngine() === 'browser' ? '' : ' (on this device: the speech model downloads the first time)'}. Click a sentence to add it to your notes.`;
   (S.note?.transcript || []).forEach(appendTranscriptLine);
   $('#speechHint').hidden = !!S.note?.transcript?.length;
-  if (!S.note?.transcript?.length) $('#transcript').innerHTML = '<p class="muted">No transcript yet.</p>';
+  // No search box until there's something to search.
+  $('.tr-search')?.toggleAttribute('hidden', !S.note?.transcript?.length);
   markTranscriptHits();
 }
 export function countWords(s) {

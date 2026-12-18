@@ -25,13 +25,7 @@ export function renderChat() {
     els.chat.innerHTML = `<div class="chat-empty">
       <h3>Ask anything about ${esc(S.course?.name || 'your course')}</h3>
       ${noKey ? '<p><b>First:</b> add your Anthropic API key in <button class="link" data-open-settings>Settings</button>.</p>' : ''}
-      <p>Answers come from your course sources, with numbered citations you can click.</p>
-      <ul>
-        <li><kbd>Ctrl K</kbd> jump here from your notes (selected text comes along); <kbd>Esc</kbd> jump back.</li>
-        <li><kbd>Ctrl E</kbd> explain the line you're on, without leaving your notes.</li>
-        <li><kbd>Ctrl Shift U</kbd> "catch me up" on the last few minutes (needs the transcript).</li>
-        <li><b>Quick</b> keeps answers short for class; <b>Deep</b> is for studying.</li>
-      </ul></div>`;
+      <p class="muted">Answers cite your course sources. <kbd>Ctrl K</kbd> jumps here from your notes (with any selected text); <kbd>Ctrl E</kbd> explains the line you're on; <kbd>Ctrl Shift U</kbd> catches you up on the last few minutes.</p></div>`;
     return;
   }
   for (const m of thread) els.chat.appendChild(messageEl(m));

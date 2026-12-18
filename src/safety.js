@@ -59,6 +59,13 @@ export async function backupToFile(download) {
  */
 export async function weeklyBackup({ hasData, remind, download }) {
   if (!hasData || Date.now() - lastBackup() < WEEK) return;
+  // No reminder in the first few days of using the app: there's little to lose yet.
+  let first = 0;
+  try {
+    first = +localStorage.getItem('cnt-first-seen') || 0;
+    if (!first) localStorage.setItem('cnt-first-seen', String((first = Date.now())));
+  } catch {}
+  if (!lastBackup() && Date.now() - first < 3 * 86400000) return;
   const s = getSettings();
   if (s.driveSync) return markBackedUp(); // the whole library is already kept in Drive
   if (s.googleClientId && drive.isConnected()) {

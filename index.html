@@ -39,9 +39,6 @@
             </div>
             <span class="grow"></span>
             <button id="libSyncBtn" class="icon-btn sync-btn" title="Sync with Google Drive"><i data-i="cloud"></i></button>
-            <button id="paletteBtn" class="icon-btn" title="Command palette (Ctrl+P)"><i data-i="command"></i></button>
-            <button id="themeBtn" class="icon-btn" title="Dark mode (Ctrl+Alt+T)"><i data-i="moon"></i></button>
-            <button id="helpBtn" class="icon-btn" title="Keyboard shortcuts (Ctrl+/)"><i data-i="keyboard"></i></button>
             <button id="settingsBtn" class="icon-btn" title="Settings"><i data-i="settings"></i></button>
           </div>
         </div>
@@ -66,20 +63,17 @@
           </div>
           <div class="head-tools">
             <button id="panelToggle" class="icon-btn" title="Show / hide the assistant panel (Ctrl+Alt+J)"><i data-i="panel"></i></button>
-            <button id="focusBtn" class="icon-btn" title="Focus mode (Ctrl+\)"><i data-i="focus"></i></button>
             <div class="menu-wrap">
               <button id="moreBtn" class="icon-btn" title="More"><i data-i="more"></i></button>
               <div id="moreMenu" class="menu" hidden>
                 <button data-act="finish"><i data-i="check"></i> Finish lecture…</button>
-                <hr />
-                <button data-act="drive-save"><i data-i="cloud"></i> Save to Google Drive</button>
-                <button data-act="export-md"><i data-i="download"></i> Download as Markdown</button>
-                <button data-act="print"><i data-i="print"></i> Print or save as PDF</button>
-                <button data-act="copy-md"><i data-i="copy"></i> Copy all notes</button>
                 <button data-act="rewrite"><i data-i="wand"></i> Rewrite and standardize…</button>
                 <button data-act="history"><i data-i="history"></i> Restore earlier version</button>
-                <button data-act="pin"><i data-i="pin"></i> Pin or unpin lecture</button>
-                <button data-act="duplicate"><i data-i="copy"></i> Duplicate lecture</button>
+                <hr />
+                <button data-act="copy-md"><i data-i="copy"></i> Copy all notes</button>
+                <button data-act="export-md"><i data-i="download"></i> Download as Markdown</button>
+                <button data-act="print"><i data-i="print"></i> Print or save as PDF</button>
+                <button data-act="drive-save"><i data-i="cloud"></i> Save to Google Drive</button>
                 <hr />
                 <button data-act="delete" class="danger"><i data-i="trash"></i> Delete lecture</button>
               </div>
@@ -359,7 +353,7 @@
               <label class="inline-check" title="While recording"><input type="checkbox" id="liveAuto" /> every <input type="number" id="liveEvery" min="1" max="60" /> min</label>
               <button id="liveInsertAll" class="icon-btn" title="Insert the whole live summary into your notes"><i data-i="download"></i></button>
             </summary>
-            <p class="hint" id="liveHint">While you record, the lecture is summarized every few minutes, with key terms (one click makes a flashcard) and points missing from your notes.</p>
+            <p class="hint" id="liveHint">Every few minutes while you record: a summary, key terms and anything missing from your notes.</p>
             <div id="liveList" class="live-list"></div>
           </details>
           <details id="recBox" class="live-box rec-box" hidden>

@@ -120,6 +120,7 @@ export function renderAiRow() {
   $('#aiDetail').value = s.aiNotesDetail || 'brief';
   st.classList.toggle('busy', !!(S.aiBusy && S.aiNote === n));
   $('#aiRowNow').disabled = !!S.aiBusy || !fresh.length;
+  $('#aiRowNow').hidden = !S.aiBusy && !fresh.length; // only when there's new transcript to write up
 }
 /** Turn the newest transcript lines into notes and append them. */
 export async function runAiNotes({ note = S.note, manual = false, minWords = 1, rewrite = false } = {}) {

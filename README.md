@@ -81,7 +81,7 @@ Click **Home** in the sidebar (**Ctrl Alt H**). The app opens here each morning 
 - **"/" menu**: type `/` at the start of a line to insert a heading, checkbox, definition (→ flashcard), deadline, timestamp, math, table, quote or code block.
 - **Lecture list**: a preview line for each lecture, grouped into This week / Last week / by month; pin lectures to the top; ⋯ (or right-click) to rename, duplicate, move to another course or delete, with **Undo**.
 - **Picks up where you left off**: each lecture remembers your cursor and scroll position.
-- **Getting started checklist** in the sidebar until you're set up; 📴 offline indicator (notes keep saving; online features pause).
+- **Next setup step** in one line in the sidebar until you're set up; 📴 offline indicator (notes keep saving; online features pause).
 - **📌 Deadlines & to-dos** (Home → Today, or the command palette): every 📌 line and unchecked `- [ ]` box from all lectures in one list, with dates detected automatically ("due Mar 14", "by Friday", "5/3"), overdue / this-week badges, and 📅 *Add to Google Calendar*.
 - **🍅 Focus timer** (Pomodoro, adjustable) with a chime and notification.
 - **Installable app (PWA)**: install it from the browser (address bar → Install) on a laptop, tablet or phone; it opens offline for reading and writing notes.

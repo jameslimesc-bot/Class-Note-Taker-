@@ -94,10 +94,9 @@ export function setupSteps() {
   const s = getSettings();
   return [
     { done: !!s.anthropicKey, label: 'Add your Anthropic API key', run: () => settingsDialog() },
-    { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material (Drive or files)', run: () => switchTab('sources') },
+    { done: S.sources.length > 0 || (S.course?.driveFolders || []).length > 0, label: 'Add course material', run: () => switchTab('sources') },
     { done: S.notes.some((n) => n.transcript?.length || n.hasAudio), label: 'Record a class', run: () => toast('Press Record at the top when the lecture starts.', { ms: 5000 }) },
-    { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something (Ctrl+K)', run: focusAsk },
-    { done: S.cards.length > 0, label: 'Make your first flashcards', run: () => import('./flashcards.js').then((m) => m.generateCards()) },
+    { done: S.notes.some((n) => n.chat?.length), label: 'Ask the assistant something', run: focusAsk },
   ];
 }
 export function renderSetup() {
@@ -106,9 +105,10 @@ export function renderSetup() {
   const done = steps.filter((x) => x.done).length;
   if (!S.course || getSettings().setupDismissed || done === steps.length) return (card.hidden = true);
   card.hidden = false;
-  card.innerHTML = `<div class="sc-head">Getting started <span class="muted" style="font-weight:400;margin-left:6px">${done}/${steps.length}</span><span class="grow"></span><button class="icon-btn" data-dismiss title="Hide this checklist">${icon('x', 14)}</button></div>
-    <div class="sc-bar"><div style="width:${(done / steps.length) * 100}%"></div></div>
-    ${steps.map((x, i) => `<button class="step ${x.done ? 'done' : ''}" data-i="${i}"><span class="dot">${x.done ? icon('check', 10) : ''}</span>${esc(x.label)}</button>`).join('')}`;
+  // One line: the next step to do, and how far along you are.
+  const next = steps.findIndex((x) => !x.done);
+  card.innerHTML = `<button class="step next" data-i="${next}"><span class="dot"></span><span class="grow">${esc(steps[next].label)}</span><span class="muted small">${done}/${steps.length}</span></button>
+    <button class="icon-btn" data-dismiss title="Hide">${icon('x', 13)}</button>`;
   card.onclick = (e) => {
     if (e.target.closest('[data-dismiss]')) {
       setSettings({ setupDismissed: true });

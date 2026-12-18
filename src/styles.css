@@ -341,14 +341,11 @@ kbd { font: 500 11px var(--ui-font); padding: 1px 5px; border-radius: 5px; backg
 .sel-chip button { background: transparent; padding: 2px; color: inherit; }
 .offline { color: var(--confused); font-weight: 600; }
 
-.setup-card { background: var(--surface); box-shadow: var(--shadow-sm); border-radius: 10px; padding: 9px 10px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; margin: 2px 0; }
-.setup-card .sc-head { display: flex; align-items: center; font-weight: 600; margin-bottom: 2px; }
-.setup-card .sc-bar { height: 3px; background: var(--fill); border-radius: 2px; overflow: hidden; margin-bottom: 5px; }
-.setup-card .sc-bar div { height: 100%; background: var(--accent); }
-.setup-card button.step { justify-content: flex-start; gap: 8px; text-align: left; background: none; padding: 3px 2px; border-radius: 6px; font-weight: 400; align-items: center; }
+.setup-card { background: var(--surface); box-shadow: var(--shadow-sm); border-radius: 10px; padding: 3px 4px 3px 6px; font-size: 12.5px; display: flex; align-items: center; gap: 2px; margin: 2px 0; }
+.setup-card button.step { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; text-align: left; background: none; padding: 5px 4px; border-radius: 6px; font-weight: 500; align-items: center; }
+.setup-card button.step .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup-card button.step:hover { background: var(--fill-2); }
-.setup-card button.step.done { color: var(--muted); text-decoration: line-through; }
-.setup-card .dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--sep); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.setup-card .dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .setup-card .done .dot { background: var(--accent); box-shadow: none; color: #fff; }
 
 .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -1304,3 +1301,16 @@ label.btn:hover { background: var(--fill); }
 }
 a.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; background: var(--fill); color: var(--text); font-size: 13.5px; font-weight: 500; text-decoration: none; }
 a.btn:hover { background: var(--fill-2); }
+.src-add { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.src-add .btn, .src-add button { font-size: 12.5px; padding: 5px 9px; }
+#dropZone { display: flex; flex-direction: column; gap: 6px; padding: 12px 10px; }
+#dropZone { cursor: default; }
+.set-more summary { cursor: pointer; font-size: 13.5px; list-style: none; display: flex; align-items: baseline; gap: 8px; }
+.set-more summary::-webkit-details-marker { display: none; }
+.set-more summary::before { content: '›'; display: inline-block; transition: transform 0.15s; color: var(--muted); }
+.set-more[open] summary::before { transform: rotate(90deg); }
+.set-more summary small { color: var(--muted); font-size: 12px; }
+.set-more > label { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+
+.occ.stacked { grid-template-columns: 4px minmax(0, 1fr); }
+.quiet-card p { margin: 0 0 4px; }

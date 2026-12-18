@@ -1,6 +1,5 @@
 // Today: what's on now and next, today's timeline, what's due, what's coming up, and study.
 import { store } from '../store.js';
-import { getSettings } from '../settings.js';
 import { toast } from '../app/util.js';
 import { flashcardsDialog } from '../app/flashcards.js';
 import { studyHub } from '../app/study.js';
@@ -36,49 +35,50 @@ export function renderToday(box) {
         <div class="muted">${esc(on.sub)}${on.place ? ` · ${esc(on.place)}` : ''}</div>
         <div class="row"><button class="primary" data-rec="${on.courseId}">${icon('mic', 14)} Record class</button><button data-open="${on.courseId}">${icon('file', 14)} Open notes</button></div>
       </div>`
-    : `<div class="hub-card now-card quiet">
-        <div class="now-label">${nextClass ? `Next at ${fmtTime(nextClass.start)}` : hasSetup ? 'No more classes today' : 'Your classes'}</div>
-        ${nextClass ? `<div class="now-title">${esc(nextClass.title)}</div><div class="muted">${esc(nextClass.sub)}${nextClass.place ? ` · ${esc(nextClass.place)}` : ''}</div>${nextClass.kind === 'class' ? `<div class="row"><button data-open="${nextClass.courseId}">${icon('file', 14)} Open notes</button></div>` : ''}` : hasSetup ? '<div class="muted">Enjoy the rest of your day.</div>' : `<div class="muted">Add your class times in <button class="link" data-tab="schedule">Schedule</button> and the right lecture opens when class starts.</div>`}
-      </div>`;
+    : nextClass
+      ? `<div class="hub-card now-card quiet">
+        <div class="now-label">Next at ${fmtTime(nextClass.start)}</div>
+        <div class="now-title">${esc(nextClass.title)}</div><div class="muted">${esc(nextClass.sub)}${nextClass.place ? ` · ${esc(nextClass.place)}` : ''}</div>${nextClass.kind === 'class' ? `<div class="row"><button data-open="${nextClass.courseId}">${icon('file', 14)} Open notes</button></div>` : ''}
+      </div>`
+      : '';
+  const overdue = todos.filter((t) => t.date && t.date < d0).length;
+  // Only cards with something in them. Empty ones would just say "nothing here".
+  const cards = {
+    now: nowCard,
+    today: todayOcc.length
+      ? `<div class="hub-card"><h3>${icon('calendar', 15)} Today</h3><div class="occ-list" data-list="today">${todayOcc.map((o) => occRow(o)).join('')}</div></div>`
+      : '',
+    due: todos.length
+      ? `<div class="hub-card"><h3>${icon('checklist', 15)} Due soon ${overdue ? `<span class="pill warn">${overdue} overdue</span>` : ''}</h3>
+          <ul class="todo-list">${todos.slice(0, 12).map((t, i) => `<li class="${t.date && t.date < d0 ? 'overdue' : ''}"><label><input type="checkbox" data-todo="${i}" /> <span>${esc(t.text)}</span></label><small>${dot(t.color)}${esc(t.where)}${t.date ? ` · ${esc(relDay(t.date))}` : ''}</small></li>`).join('')}</ul>${todos.length > 12 ? `<p class="muted">+ ${todos.length - 12} more</p>` : ''}</div>`
+      : '',
+    soon: soon.length
+      ? `<div class="hub-card"><h3>${icon('cal-clock', 15)} Coming up</h3><div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div></div>`
+      : '',
+    campus: campus?.length
+      ? `<div class="hub-card"><h3>${icon('ticket', 15)} Events around you</h3><div class="occ-list">${campus.map((o) => occRow(o, { showDay: true })).join('')}</div>
+          <div class="card-foot"><button class="link" data-tab="events">All events</button></div></div>`
+      : '',
+    study: `<div class="hub-card" id="studyCard" hidden><h3>${icon('study', 15)} Study</h3>
+          <div class="study-row" id="dueRow" hidden><span id="dueAll" class="muted"></span><button data-cards>Review</button></div>
+          <div class="recent" id="recentLectures"></div>
+          <div class="card-foot"><button class="link" data-study>Study guide, cheat sheet, practice test</button></div></div>`,
+    grades:
+      g.term != null
+        ? `<div class="hub-card"><h3>${icon('award', 15)} Grades</h3><div class="gpa-big">${g.term.toFixed(2)}<small> term GPA · ${g.credits} credits</small></div>${g.cumulative != null ? `<div class="muted">Cumulative ${g.cumulative.toFixed(2)}</div>` : ''}
+          <div class="card-foot"><button class="link" data-tab="grades">Open grades</button></div></div>`
+        : '',
+  };
+  if (!cards.now && !cards.today && !cards.due && !cards.soon)
+    cards.today = `<div class="hub-card quiet-card"><p><b>Nothing scheduled or due.</b></p><p class="muted">Type an exam, deadline or event in the box above${hasSetup ? '' : `, and add your class times in <button class="link" data-tab="schedule">Schedule</button> so the right lecture opens when class starts`}.</p></div>`;
+  const cols = [[cards.now, cards.today, cards.due], [cards.soon, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
 
   box.innerHTML = `
     <div class="today-head">
       <div><h1>${greeting()}</h1><div class="muted">${esc(fmtDay(now, { weekday: 'long', month: 'long', day: 'numeric' }))}${week ? ` · ${esc(week)}` : ''}</div></div>
       <form class="quick-add" id="quickAdd"><input id="quickText" placeholder="Add anything: “Chem quiz Fri 2pm”, “Lab report due Mar 14”…" autocomplete="off" /><button class="primary" type="submit">${icon('plus', 14)} Add</button></form>
     </div>
-    <div class="today-grid">
-      <div class="col">
-        ${nowCard}
-        <div class="hub-card"><h3>${icon('calendar', 15)} Today</h3>
-          ${todayOcc.length ? `<div class="occ-list" data-list="today">${todayOcc.map((o) => occRow(o)).join('')}</div>` : '<p class="muted">Nothing scheduled today.</p>'}
-          <div class="card-foot"><button class="link" data-tab="calendar">Open calendar</button></div>
-        </div>
-      </div>
-      <div class="col">
-        <div class="hub-card"><h3>${icon('checklist', 15)} Due soon ${todos.filter((t) => t.date && t.date < d0).length ? `<span class="pill warn">${todos.filter((t) => t.date && t.date < d0).length} overdue</span>` : ''}</h3>
-          ${todos.length ? `<ul class="todo-list">${todos.slice(0, 12).map((t, i) => `<li class="${t.date && t.date < d0 ? 'overdue' : ''}"><label><input type="checkbox" data-todo="${i}" /> <span>${esc(t.text)}</span></label><small>${dot(t.color)}${esc(t.where)}${t.date ? ` · ${esc(relDay(t.date))}` : ''}</small></li>`).join('')}</ul>${todos.length > 12 ? `<p class="muted">+ ${todos.length - 12} more</p>` : ''}` : '<p class="muted">Nothing due in the next week. Mark to-dos in your notes with 📌 or a checkbox, or add one above.</p>'}
-        </div>
-        <div class="hub-card"><h3>${icon('cal-clock', 15)} Coming up</h3>
-          ${soon.length ? `<div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div>` : '<p class="muted">No exams, events or deadlines in the next two weeks.</p>'}
-          <div class="card-foot"><button class="link" data-new-event>${icon('plus', 13)} Event or exam</button><button class="link" data-tab="activities">Activities</button></div>
-        </div>
-        ${campus ? `<div class="hub-card"><h3>${icon('ticket', 15)} Events around you</h3>
-          ${campus.length ? `<div class="occ-list">${campus.map((o) => occRow(o, { showDay: true })).join('')}</div>` : '<p class="muted">Nothing in your event lists in the next few days.</p>'}
-          <div class="card-foot"><button class="link" data-tab="events">All events</button></div>
-        </div>` : ''}
-      </div>
-      <div class="col">
-        <div class="hub-card"><h3>${icon('study', 15)} Study</h3>
-          <div class="study-row"><span id="dueAll" class="muted">Flashcards…</span><button data-cards>Review</button></div>
-          <div class="recent" id="recentLectures"></div>
-          <div class="card-foot"><button class="link" data-study>Study hub</button></div>
-        </div>
-        <div class="hub-card"><h3>${icon('award', 15)} Grades</h3>
-          ${g.term != null ? `<div class="gpa-big">${g.term.toFixed(2)}<small> term GPA · ${g.credits} credits</small></div>${g.cumulative != null ? `<div class="muted">Cumulative ${g.cumulative.toFixed(2)}</div>` : ''}` : '<p class="muted">Add grades and credits to see your running grade and GPA.</p>'}
-          <div class="card-foot"><button class="link" data-tab="grades">Open grades</button></div>
-        </div>
-      </div>
-    </div>`;
+    <div class="today-grid">${cols.map((c) => `<div class="col">${c}</div>`).join('')}</div>`;
 
   // Lists: click to open
   const all = [...todayOcc, ...soon, ...(campus || [])];
@@ -98,7 +98,6 @@ export function renderToday(box) {
         toast('Done ✓');
       }),
   );
-  $('[data-new-event]', box).onclick = () => eventDialog({});
   $('[data-study]', box).onclick = () => studyHub();
   $('[data-cards]', box).onclick = async () => {
     const due = await dueCards();
@@ -134,16 +133,16 @@ async function fillStudy(box) {
   const due = await dueCards();
   const el = $('#dueAll', box);
   if (!el) return;
+  // Flashcards only when there are some; recent lectures only when there are some.
+  $('#dueRow', box).hidden = !due.all;
   el.innerHTML = due.total
     ? `<b>${due.total}</b> flashcard${due.total === 1 ? '' : 's'} due${due.byCourse.length ? ` · ${due.byCourse.slice(0, 3).map(([id, n]) => `${esc(courseById(id)?.name || '')} ${n}`).join(', ')}` : ''}`
-    : due.all
-      ? 'No flashcards due. 🎉'
-      : 'No flashcards yet.';
+    : 'No flashcards due.';
   const recent = [...H.notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
   const r = $('#recentLectures', box);
   r.innerHTML = recent.length
     ? `<div class="muted small-head">Recent lectures</div>${recent.map((n) => `<button class="recent-row" data-n="${n.id}" data-c="${n.courseId}">${dot(courseById(n.courseId)?.color)}<span>${esc(n.title || 'Untitled')}</span><small class="muted">${esc(courseById(n.courseId)?.name || '')}</small></button>`).join('')}`
     : '';
+  $('#studyCard', box).hidden = !due.all && !recent.length;
   $$('[data-n]', r).forEach((b) => (b.onclick = () => openLecture(b.dataset.c, b.dataset.n)));
-  if (!getSettings().anthropicKey) return;
 }

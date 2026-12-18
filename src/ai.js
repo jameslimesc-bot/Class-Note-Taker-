@@ -1,13 +1,16 @@
 // Everything that talks to Claude: grounded Q&A with citations, lecture tools, flashcards.
-import Anthropic from '@anthropic-ai/sdk';
 import { getSettings } from './settings.js';
 import { Index, sourceChars, tokenize } from './retrieval.js';
 
 const FALLBACK_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 
-function client() {
+// The SDK is loaded the first time the assistant is used, so the app itself opens faster.
+let sdk = null;
+async function client() {
   const apiKey = getSettings().anthropicKey?.trim();
   if (!apiKey) throw new Error('Add your Anthropic API key in Settings to use the assistant.');
+  sdk ||= import('@anthropic-ai/sdk').then((m) => m.default).catch((e) => ((sdk = null), Promise.reject(e)));
+  const Anthropic = await sdk;
   // This is a personal app that runs only in your browser, so the key is used client-side.
   return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
 }
@@ -294,7 +297,7 @@ function requestParams({ course, messages, effort, maxTokens = 16000, extra = {}
  * Resolves with { content (raw blocks to replay), text, cites }.
  */
 export async function streamAnswer(params, sourceMap, { onUpdate, signal, clientTools } = {}) {
-  const anthropic = client();
+  const anthropic = await client();
   let text = '';
   const cites = [];
   const citeKeys = new Map();
@@ -693,7 +696,7 @@ export async function makeFlashcards({ course, sources, note, focusIds = [], cou
 async function structured({ course, content, schema, effort = 'low', what = 'the result', signal, model }) {
   const params = requestParams({ course, messages: [{ role: 'user', content }], effort, maxTokens: 16000, model });
   params.output_config = { effort, format: { type: 'json_schema', schema } };
-  const anthropic = client();
+  const anthropic = await client();
   const msg = await withCompat(params, (p) => anthropic.beta.messages.stream(p, { signal }).finalMessage());
   if (msg.stop_reason === 'refusal') throw new Error(`The assistant declined to make ${what}.`);
   if (msg.stop_reason === 'max_tokens') throw new Error(`The answer for ${what} was too long and got cut off. Try a smaller selection.`);
@@ -998,7 +1001,7 @@ export async function makeDiagram({ course, sources = [], note, description, kin
 
 /** Check that the API key works (tiny request). */
 export async function testKey() {
-  const anthropic = client();
+  const anthropic = await client();
   const { model } = getSettings();
   const r = await anthropic.messages.create({ model, max_tokens: 64, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'Reply with just: ok' }] });
   return r.content.find((b) => b.type === 'text')?.text || 'ok';
