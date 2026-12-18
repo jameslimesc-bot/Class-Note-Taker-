@@ -177,6 +177,9 @@ export function settingsDialog(section) {
             ${sw('gcalSync', s.gcalSync, 'Two-way sync with Google Calendar', 'Uses your Google sign-in from Google Drive below. Enable the Google Calendar API in the same Google Cloud project (README → "Google Calendar").')}
             <div class="row"><button type="button" id="gcalConnectBtn">Connect Google Calendar</button></div>
           </div>
+          <div class="set-card">
+            <div class="row"><span><b>Canvas</b><br /><small class="hint">What's due, announcements and grades, through a small script in your Google account.</small></span><span class="grow"></span><button type="button" id="canvasConnectBtn">${s.canvasBridge ? 'Canvas settings' : 'Connect Canvas'}</button></div>
+          </div>
         </section>
 
         <section data-sec="drive"><h3>Google Drive</h3>
@@ -337,6 +340,11 @@ export function settingsDialog(section) {
     apply();
     closeModal();
     document.dispatchEvent(new CustomEvent('cnt-gcal-connect'));
+  };
+  $('#canvasConnectBtn').onclick = () => {
+    apply();
+    closeModal();
+    document.dispatchEvent(new CustomEvent('cnt-canvas-connect'));
   };
   $('#resetLayoutBtn').onclick = () => {
     resetLayout();

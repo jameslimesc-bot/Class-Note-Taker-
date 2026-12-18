@@ -10,6 +10,7 @@ import { classNow, openLecture, setTab, refreshHub } from './hub.js';
 import { eventDialog, openOccurrence, parseQuick, toggleTodo } from './events.js';
 import { feedOccurrences, shownFeeds } from './feeds.js';
 import { askHub, looksLikeQuestion } from './askhub.js';
+import { canvasOn, canvasAnnouncements, CV } from './canvas.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -22,12 +23,13 @@ export function renderToday(box) {
   const todayOcc = occurrences(d0, addDays(d0, 1));
   const on = classNow(now);
   const nextClass = todayOcc.find((o) => (o.kind === 'class' || o.kind === 'activity') && o.start > now && o !== on);
-  const soon = occurrences(addDays(d0, 1), addDays(d0, 15), { todos: false }).filter((o) => !['class', 'activity', 'google'].includes(o.kind) || (o.kind === 'google' && daysAway(o) <= 2));
+  const soon = occurrences(addDays(d0, 1), addDays(d0, 15), { todos: false }).filter((o) => (!['class', 'activity', 'google', 'canvas'].includes(o.kind) || (o.kind === 'google' && daysAway(o) <= 2) || (o.kind === 'canvas' && !o.done && (!o.canvas.task || daysAway(o) > 7))));
   const todos = allTodos({ days: 7 });
   const week = termWeek(now);
   const g = gpa();
   const campus = shownFeeds().length ? feedOccurrences(now, addDays(d0, 4)).slice(0, 6) : null;
   const hasSetup = H.courses.some((c) => c.meetings?.length);
+  const news = canvasOn() ? canvasAnnouncements(4).slice(0, 4) : [];
 
   const nowCard = on
     ? `<div class="hub-card now-card" style="--c:${esc(on.color)}">
@@ -51,11 +53,18 @@ export function renderToday(box) {
       : '',
     due: todos.length
       ? `<div class="hub-card"><h3>${icon('checklist', 15)} Due soon ${overdue ? `<span class="pill warn">${overdue} overdue</span>` : ''}</h3>
-          <ul class="todo-list">${todos.slice(0, 12).map((t, i) => `<li class="${t.date && t.date < d0 ? 'overdue' : ''}"><label><input type="checkbox" data-todo="${i}" /> <span>${esc(t.text)}</span></label><small>${dot(t.color)}${esc(t.where)}${t.date ? ` · ${esc(relDay(t.date))}` : ''}</small></li>`).join('')}</ul>${todos.length > 12 ? `<p class="muted">+ ${todos.length - 12} more</p>` : ''}</div>`
+          <ul class="todo-list">${todos.slice(0, 12).map((t, i) => `<li class="${t.date && t.date < d0 ? 'overdue' : ''}"><label><input type="checkbox" data-todo="${i}" /> <span>${esc(t.text)}</span></label><small>${dot(t.color)}${esc(t.where)}${t.date ? ` · ${esc(relDay(t.date))}` : ''}${t.canvas ? `${t.canvas.missing ? ' · <b class="warn">Missing</b>' : ''} · <a href="${esc(t.url)}" target="_blank" rel="noopener" class="cv-link">Canvas ${icon('external', 11)}</a>` : ''}</small></li>`).join('')}</ul>${todos.length > 12 ? `<p class="muted">+ ${todos.length - 12} more</p>` : ''}</div>`
       : '',
     soon: soon.length
       ? `<div class="hub-card"><h3>${icon('cal-clock', 15)} Coming up</h3><div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div></div>`
       : '',
+    canvas: news.length
+      ? `<div class="hub-card"><h3>${icon('study', 15)} New on Canvas</h3><div class="cv-news">${news
+          .map((a) => `<a class="cv-ann" href="${esc(a.url)}" target="_blank" rel="noopener">${dot(a.color)}<span><b>${esc(a.title)}</b><small class="muted">${esc(a.course)} · ${esc(relDay(a.when))}${a.author ? ` · ${esc(a.author)}` : ''}</small></span></a>`)
+          .join('')}</div></div>`
+      : canvasOn() && CV.error && !CV.data
+        ? `<div class="hub-card quiet-card"><p class="warn small">${icon('warn', 13)} Canvas: ${esc(CV.error)}</p><div class="card-foot"><button class="link" data-canvas>Canvas settings</button></div></div>`
+        : '',
     campus: campus?.length
       ? `<div class="hub-card"><h3>${icon('ticket', 15)} Events around you</h3><div class="occ-list">${campus.map((o) => occRow(o, { showDay: true })).join('')}</div>
           <div class="card-foot"><button class="link" data-tab="events">All events</button></div></div>`
@@ -72,7 +81,7 @@ export function renderToday(box) {
   };
   if (!cards.now && !cards.today && !cards.due && !cards.soon)
     cards.today = `<div class="hub-card quiet-card"><p><b>Nothing scheduled or due.</b></p><p class="muted">Type an exam, deadline or event in the box above${hasSetup ? '' : `, and add your class times in <button class="link" data-tab="schedule">Schedule</button> so the right lecture opens when class starts`}.</p></div>`;
-  const cols = [[cards.now, cards.today, cards.due], [cards.soon, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
+  const cols = [[cards.now, cards.today, cards.due], [cards.soon, cards.canvas, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
 
   box.innerHTML = `
     <div class="today-head">
@@ -89,6 +98,7 @@ export function renderToday(box) {
     el.onkeydown = (e) => e.key === 'Enter' && open();
   });
   $$('[data-tab]', box).forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  $('[data-canvas]', box)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('cnt-canvas-connect')));
   $$('[data-open]', box).forEach((b) => (b.onclick = () => openLecture(b.dataset.open)));
   $$('[data-rec]', box).forEach((b) => (b.onclick = () => openLecture(b.dataset.rec, null, { record: true })));
   $$('[data-todo]', box).forEach(

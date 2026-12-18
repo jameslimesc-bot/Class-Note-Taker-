@@ -16,6 +16,7 @@ import { renderRegistration } from './registration.js';
 import { renderGrades } from './grades.js';
 import { renderEvents } from './discover.js';
 import { loadCachedFeeds, refreshFeeds, shownFeeds, seedFeeds } from './feeds.js';
+import { canvasOn, loadCachedCanvas, refreshCanvas } from './canvas.js';
 
 export const TABS = [
   ['today', 'Today', 'home', renderToday],
@@ -42,11 +43,13 @@ export async function openHub(tab) {
   hubEl().hidden = false;
   $('#homeBtn')?.classList.add('active');
   await Promise.all([loadHub(), loadNotes()]);
+  loadCachedCanvas();
   seedFeeds();
   loadCachedFeeds();
   renderHub();
   if (shownFeeds().length) refreshFeeds().then(() => hub.open && refreshHub());
   if (gcalEnabled() && Date.now() - gcal.lastSync > 5 * 60000) syncCalendar();
+  if (canvasOn()) refreshCanvas();
 }
 
 export function closeHub() {
@@ -190,6 +193,8 @@ export function wireHub() {
     if (hub.open) refreshHub();
   });
   document.addEventListener('cnt-gcal-connect', () => calendarSetup());
+  document.addEventListener('cnt-canvas-connect', () => import('./canvas-ui.js').then((m) => m.canvasDialog()));
+  document.addEventListener('cnt-canvas-state', () => hub.open && ['today', 'calendar', 'grades'].includes(hub.tab) && !document.querySelector('#hubBody input:focus') && refreshHub());
   document.addEventListener('cnt-feeds-state', () => hub.open && ['events', 'today', 'calendar'].includes(hub.tab) && !document.querySelector('#hubBody input:focus') && refreshHub());
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !hub.open || els.modal?.open || document.querySelector('dialog[open]')) return;
@@ -208,6 +213,7 @@ export function wireHub() {
   // Keep the Today page's clock-based parts fresh.
   setInterval(() => hub.open && hub.tab === 'today' && !document.querySelector('#hubBody :focus') && refreshHub(), 60000);
   setInterval(() => gcalEnabled() && hub.open && syncCalendar(), 10 * 60000);
+  setInterval(() => canvasOn() && hub.open && refreshCanvas(), 30 * 60000);
 }
 
 /** After the app has loaded: open the hub, or offer the class that's on now. */

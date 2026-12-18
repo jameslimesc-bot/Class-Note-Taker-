@@ -8,6 +8,7 @@ import { $, $$, esc, icon, dot } from './ui.js';
 import { refreshHub } from './hub.js';
 import { F, feeds, saveFeeds, addFeed, refreshFeeds, hideFeedEvent, isHidden, asHubEvent, hostName, PRESETS, loadCachedFeeds } from './feeds.js';
 import { gcal, enabled as gcalOn, listCalendars, addAccount, syncCalendar } from './gcal.js';
+import { canvasOn } from './canvas.js';
 
 const ui = { q: '', feed: '', days: 30 };
 
@@ -161,6 +162,8 @@ export async function sourcesDialog() {
              <div class="row"><button type="button" id="addAcct">${icon('plus', 14)} Add another Google account</button><span class="muted small">e.g. your school account, to show its calendars too (read-only)</span></div>`
           : `<p class="muted">Connect Google Calendar to see your calendars here. <button class="link" id="gcConnect">Connect Google Calendar</button></p>`
       }
+      <h3>${icon('study', 15)} Canvas</h3>
+      <p class="muted small">${canvasOn() ? `Connected: your due dates, announcements and grades from Canvas show in Home. <button class="link" id="cvOpen">Canvas settings</button>` : `See what's due, announcements and grades from Canvas here. <button class="link" id="cvOpen">Connect Canvas</button>`}</p>
       <h3>${icon('ticket', 15)} Event lists</h3>
       <p class="muted small">Campus calendar, school and department event pages, clubs, the career center… Paste the page or its iCal / RSS link.</p>
       <div id="feedList" class="feed-list"></div>
@@ -191,6 +194,7 @@ export async function sourcesDialog() {
     refreshHub();
   };
   $('#gcConnect')?.addEventListener('click', () => (closeModal(), document.dispatchEvent(new CustomEvent('cnt-gcal-connect'))));
+  $('#cvOpen').onclick = () => (closeModal(), document.dispatchEvent(new CustomEvent('cnt-canvas-connect')));
   if (!gcalOn()) return;
   $('#addAcct').onclick = async () => {
     try {

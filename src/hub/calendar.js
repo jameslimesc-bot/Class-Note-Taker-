@@ -7,9 +7,10 @@ import { eventDialog, openOccurrence } from './events.js';
 import { fetchRange, enabled as gcalOn } from './gcal.js';
 import { feedOccurrences, shownFeeds } from './feeds.js';
 import { sourcesDialog } from './discover.js';
+import { canvasOn } from './canvas.js';
 
 const cal = { view: getSettings().calView || 'month', anchor: new Date() };
-const SHOW_DEFAULT = { class: true, activity: true, google: true, todo: true, feed: false };
+const SHOW_DEFAULT = { class: true, activity: true, google: true, todo: true, canvas: true, feed: false };
 
 function range() {
   if (cal.view === 'month') {
@@ -53,6 +54,7 @@ export function renderCalendar(box) {
       ['activity', 'Activities'],
       ['todo', 'To-dos'],
       ...(gcalOn() ? [['google', 'Google Calendar']] : []),
+      ...(canvasOn() ? [['canvas', 'Canvas']] : []),
       ...(shownFeeds().length ? [['feed', 'Event lists']] : []),
     ]
       .map(([k, l]) => `<label class="check"><input type="checkbox" data-show="${k}" ${show[k] !== false ? 'checked' : ''}/> ${l}</label>`)

@@ -143,8 +143,8 @@ export function openOccurrence(o) {
   if (o.kind === 'class') return openLecture(o.courseId);
   if (o.kind === 'activity') return activityDialog(o.owner);
   if (o.kind === 'feed') return import('./discover.js').then((m) => m.feedEventDialog(o.feedEvent));
-  if (o.kind === 'google') {
-    if (o.link) window.open(o.link, '_blank', 'noopener');
+  if (o.kind === 'google' || o.kind === 'canvas') {
+    if (o.link || o.url) window.open(o.link || o.url, '_blank', 'noopener');
     return;
   }
   if (o.kind === 'todo' && o.noteTodo) return openLecture(o.noteTodo.note.courseId, o.noteTodo.note.id);

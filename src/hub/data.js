@@ -2,7 +2,7 @@
 // (records with a `type`); class meeting times live on each course (`course.meetings`).
 // This module has no UI: it turns all of that into calendar occurrences, to-dos and grade numbers.
 import { store, uid } from '../store.js';
-import { getSettings } from '../settings.js';
+import { getSettings, setSettings } from '../settings.js';
 import { parseDue } from '../app/deadlines.js';
 import { S } from '../main.js';
 
@@ -10,6 +10,7 @@ export const H = {
   items: [], // every hub record
   notes: [], // every lecture, loaded when the hub needs them
   google: [], // Google Calendar events for the loaded range (read-only copies)
+  canvas: [], // Canvas due dates and class events from the student's Canvas bridge (read-only copies)
   loaded: false,
 };
 // Courses are the app's own course objects, so a change made in the hub or in the notes is never lost
@@ -131,7 +132,7 @@ const inTerm = (d) => {
  * Every class, activity meeting, event, deadline, to-do and Google Calendar event between from and to.
  * Each: { key, kind, title, start, end, allDay, color, courseId?, activityId?, item?, place?, done? }.
  */
-export function occurrences(from, to, { google = true, todos = true } = {}) {
+export function occurrences(from, to, { google = true, todos = true, canvas = true } = {}) {
   const out = [];
   const meetingsOf = (owner, kind) => {
     for (const m of owner.meetings || []) {
@@ -211,6 +212,14 @@ export function occurrences(from, to, { google = true, todos = true } = {}) {
       if (g.end <= from || g.start >= to) continue;
       out.push({ ...g, key: `g:${g.id}:${g.start.getTime()}`, kind: 'google', sub: g.calendar || 'Google Calendar', color: g.color || '#8e8e93' });
     }
+  if (canvas) {
+    const done = new Set(getSettings().canvasDone || []);
+    for (const c of H.canvas) {
+      if (c.end <= from || c.start >= to) continue;
+      const finished = c.finished || done.has(c.id);
+      out.push({ key: `cv:${c.id}`, kind: 'canvas', title: c.title, sub: c.course ? `${c.course} · ${c.sub}` : c.sub, start: c.start, end: c.end, allDay: c.allDay, color: c.color, courseId: c.courseId, done: c.task && finished, url: c.url, canvas: c });
+    }
+  }
   return out.sort((a, b) => a.start - b.start || Number(b.allDay) - Number(a.allDay) || a.title.localeCompare(b.title));
 }
 
@@ -258,6 +267,11 @@ export function allTodos({ days = 7 } = {}) {
   const out = [];
   for (const t of noteTodos()) if (!t.done) out.push({ key: `n:${t.key}`, text: t.text, date: t.date, where: courseById(t.note.courseId)?.name || '', color: courseById(t.note.courseId)?.color, src: { kind: 'note', t } });
   for (const a of ofType('activity')) for (const t of a.todos || []) if (!t.done) out.push({ key: `a:${a.id}:${t.id}`, text: t.text, date: t.due ? atTime(t.due) : null, where: a.name, color: a.color, src: { kind: 'activity', a, t } });
+  const cvDone = new Set(getSettings().canvasDone || []);
+  const cvFrom = Date.now() - 14 * DAY;
+  for (const c of H.canvas)
+    if (c.task && !c.finished && !cvDone.has(c.id) && c.due.getTime() >= cvFrom)
+      out.push({ key: `c:${c.id}`, text: c.title, date: c.due, where: c.course || 'Canvas', color: c.color, url: c.url, canvas: c, src: { kind: 'canvas', c } });
   for (const e of ofType('event'))
     if ((e.kind === 'deadline' || e.kind === 'reminder') && !e.done) out.push({ key: `e:${e.id}`, text: e.title, date: e.date ? atTime(e.date, e.start || '23:59') : null, where: courseById(e.courseId)?.name || byId(e.activityId)?.name || EVENT_KINDS[e.kind].label, color: EVENT_KINDS[e.kind].color, src: { kind: 'event', e } });
   return out
@@ -280,6 +294,11 @@ export async function completeTodo(src, done = true) {
   } else if (src.kind === 'event') {
     src.e.done = done;
     await saveItem(src.e);
+  } else if (src.kind === 'canvas') {
+    // Only on this device: ticking it off here doesn't submit anything in Canvas.
+    const set = new Set(getSettings().canvasDone || []);
+    done ? set.add(src.c.id) : set.delete(src.c.id);
+    setSettings({ canvasDone: [...set].slice(-500) });
   }
 }
 

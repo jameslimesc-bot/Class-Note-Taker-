@@ -21,6 +21,7 @@ Click **Home** in the sidebar (**Ctrl Alt H**). The app opens here each morning 
 - **Schedule.** Set the term dates and each course's class times (lectures, labs, tutorials). You get a weekly timetable, clashes are flagged, and the week number of the term shows on Today.
 - **Calendar.** Month, week and agenda views of classes, activities, exams, deadlines, sign-ups, to-dos and your Google Calendar. Double-click a day or time to add an event.
 - **✨ Ask Claude.** One assistant that sees the whole hub: your class times, Google calendars, deadlines and to-dos, the campus event lists, every lecture's notes across all courses, grades, activities and registration plans. Open it with **Ask Claude** at the top of Home, or just type a question into Today's box (*"what's due this week?"*); anything that isn't a question is still added as an event. Try *"find career or economics events I could go to on Thursday"*, *"plan study time for my next exam"*, *"where did we cover the Solow model?"* or *"what do I need on the final for an A−?"*. It can add events and study blocks to your calendar (and Google Calendar), add campus events or hide ones you don't want, but only after you approve them on a card in the chat (untick anything you don't want). The same tools work in the lecture's Assistant tab. It uses your Anthropic API key; nothing is sent anywhere else.
+- **🎓 Canvas.** What's due (with submitted / missing status), new announcements and your current grade in each course, in Home, the calendar and Grades, and Ask Claude can read them (*"what's due on Canvas this week?"*, *"what's my grade breakdown in Econ?"*). Tick things off in Due soon. It only reads Canvas; it never submits anything. Setup takes about 5 minutes, once: see [Canvas](#5-canvas-optional).
 - **Events.** All your event lists on one page: the campus calendar, your school's and department's event pages, clubs, the career center. Paste a page or its iCal / RSS link (university Localist calendars and pages with event data work too). **Georgetown is built in:** the university calendar (events.georgetown.edu) and HoyaLink clubs are added on first open, and *Calendars & feeds* has one-click lists for Student events, Careers, Lectures, Social, Registrar dates, SFS, McCourt and GHD. An event that's in more than one list shows once. Search them, filter by list, add the ones you want to your calendar in one click (they sync to Google Calendar), or hide them. The next few days also show on Today, and the calendar can show them all (tick *Event lists*).
 - **Activities.** Clubs, teams, a job or volunteering, each with its regular times, a to-do list and its events. **Events and sign-ups** tracks talks, fairs and trips: whether you're going, and the date to register by.
 - **Registration.** Plan next term: list course options with their sections and times, mark them wishlist / planned / registered / waitlisted, see clashes, your week and your credits against a goal. Keep registration dates (they go on the calendar). Once registered, **Turn registered courses into my courses** creates them with their class times.
@@ -156,6 +157,17 @@ Uses the same Google Cloud project and Client ID as Drive:
 
 The hub writes to your main (primary) calendar. It only changes events it created itself (they say "Added from Class Notes"); your other events are shown read-only. To add your class times as weekly events, set the term dates in **Home → Schedule** and tick **Add my timetable to Google Calendar**.
 
+### 5. Canvas (optional)
+Canvas doesn't let web apps read it from the browser, so you make a small **bridge**: a Google Apps Script in your own Google account that reads Canvas with your Canvas access token and hands the data to the app. Your token stays in your script; the app only stores the script's address and a private key.
+1. In the app: **Home → Calendar → ⚙️ → Connect Canvas** (or Settings → Hub & calendar, or Ctrl K → *Canvas*). Type your Canvas address.
+2. In Canvas: **Account → Settings → Approved integrations → + New access token**. Copy the token.
+3. Click **Copy the script**, then **Open Apps Script** (a new project). Paste the script over everything, paste your token after `CANVAS_TOKEN =`, and save. (Optional: pick `testSetup` and press ▶ Run to check it.)
+4. **Deploy → New deployment → Web app**, *Execute as* **Me**, *Who has access* **Anyone**. Allow access (Google says it hasn't verified the app because it's your own script: Advanced → Go to …). Copy the **Web app URL** (it ends in `/exec`) and paste it into the app.
+
+Use your personal Google account for the script; school accounts usually can't choose *Anyone*. The dialog lets you link each Canvas course to your course here (it guesses by name and course code). If your school has turned off access tokens, use Canvas → Calendar → **Calendar feed** instead: add that link in Google Calendar (Other calendars → From URL) and connect Google Calendar here.
+
+If you change the script later (a new token, say), use **Deploy → Manage deployments → ✎ → New version** so the address stays the same.
+
 ---
 
 ## A good in-class routine
@@ -177,6 +189,7 @@ The hub writes to your main (primary) calendar. It only changes events it create
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.
 - Google access is read-only for your files. The app can write only the note files it creates itself.
+- **Canvas** data goes from Canvas to your own Apps Script and from there to your browser, and is cached on this device. Disconnecting clears it and the key; delete the Apps Script project too (and the token in Canvas) if you won't reconnect.
 
 ## Development
 - `npm run dev` / `npm run build` / `npm run preview`. Vite + vanilla JS, no framework.

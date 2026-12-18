@@ -2,9 +2,11 @@
 // events, notes, grades and plans, and one tool to propose changes, which only happen once the student
 // approves them on a card in the chat.
 import { tokenize } from '../retrieval.js';
+import { getSettings } from '../settings.js';
 import { H, loadHub, loadNotes, occurrences, ymd, addDays, startOfDay, atTime, courseById, ofType, courseGrade, gpa, saveItem, EVENT_KINDS, meetingText, allTodos, term } from './data.js';
 import { F, feeds, shownFeeds, loadCachedFeeds, refreshFeeds, hideFeedEvent, isHidden, asHubEvent } from './feeds.js';
 import { enabled as gcalOn, fetchRange } from './gcal.js';
+import { CV, canvasOn, loadCachedCanvas, refreshCanvas, canvasCourses, hubCourseFor, canvasCourseDetail, TYPE_LABEL } from './canvas.js';
 
 const day = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? atTime(s) : null);
 const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -66,6 +68,19 @@ export const HUB_TOOLS = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'get_canvas',
+    description:
+      "Read the student's Canvas (their school's learning system): 'due' = assignments, quizzes and discussions from 2 weeks ago to ~10 weeks ahead with submitted / graded / missing status and points; 'announcements' = course announcements from the last 3 weeks with their text; 'grades' = current grade in each Canvas course; 'course' = one course in detail: assignment groups with weights and every assignment with the student's score (pass course). Canvas due dates are also in get_agenda.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        what: { type: 'string', enum: ['due', 'announcements', 'grades', 'course'] },
+        course: { type: 'string', description: 'Course name or code to narrow to (required for "course").' },
+      },
+      required: ['what'],
+    },
+  },
+  {
     name: 'propose_changes',
     description:
       "Propose changes to the student's calendar. Nothing changes until the student approves on a card in the chat (they can untick items); the result says what they approved. Actions: add_event (a new event, exam, deadline, sign-up, reminder or study block: needs title and date; start/end as HH:MM, leave empty for all-day), add_campus_event (add a campus list event by its id), hide_campus_event (hide a campus event they're not interested in). Put several related changes in one call. Never say something was added or hidden unless this tool's result says it was.",
@@ -106,6 +121,7 @@ export const TOOL_STATUS = {
   search_notes: 'Searching your notes…',
   read_lecture: 'Reading a lecture…',
   get_overview: 'Looking at your courses and grades…',
+  get_canvas: 'Checking Canvas…',
   propose_changes: 'Waiting for your OK…',
 };
 
@@ -114,12 +130,16 @@ export function hubContextLine() {
   const now = new Date();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const t = term();
-  return `Right now it is ${now.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${tz}).${t?.name ? ` Term: ${t.name}${t.start ? ` (${t.start} to ${t.end || '?'})` : ''}.` : ''} You can look at and (with the student's OK) change their schedule, calendar and campus events with your tools; look things up rather than guessing.`;
+  return `Right now it is ${now.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${tz}).${t?.name ? ` Term: ${t.name}${t.start ? ` (${t.start} to ${t.end || '?'})` : ''}.` : ''} You can look at and (with the student's OK) change their schedule, calendar and campus events with your tools; look things up rather than guessing.${canvasOn() ? ' Their Canvas is connected (get_canvas): you can read it but never submit or change anything there.' : ''}`;
 }
 
 async function ready({ notes = false } = {}) {
   if (!H.loaded) await loadHub();
   if (notes || !H.notes.length) await loadNotes();
+  if (canvasOn()) {
+    loadCachedCanvas();
+    await refreshCanvas({ maxAge: 10 * 60000 });
+  }
 }
 async function campusEvents() {
   if (!shownFeeds().length) return [];
@@ -149,7 +169,7 @@ export function hubTools({ confirm }) {
       if (b - a > 62 * 864e5) b = addDays(a, 62);
       if (gcalOn()) await fetchRange(a, b).catch(() => {});
       const rows = occurrences(a, b).map((o) => {
-        const kind = o.kind === 'google' ? `google calendar (${o.calendar || o.sub})` : o.kind === 'todo' ? 'to-do' : EVENT_KINDS[o.kind]?.label.toLowerCase() || o.kind;
+        const kind = o.kind === 'google' ? `google calendar (${o.calendar || o.sub})` : o.kind === 'canvas' ? `canvas ${o.canvas.typeLabel.toLowerCase()}${o.done ? ' (done)' : ''}` : o.kind === 'todo' ? 'to-do' : EVENT_KINDS[o.kind]?.label.toLowerCase() || o.kind;
         return `- ${when(o)} | ${kind} | ${o.title}${o.sub && o.kind !== 'google' ? ` | ${o.sub}` : ''}${o.place ? ` | at ${o.place}` : ''}`;
       });
       const undated = allTodos({ days: 0 }).filter((t) => !t.date).slice(0, 15);
@@ -243,8 +263,49 @@ export function hubTools({ confirm }) {
         parts.push(`## Activities\n${acts.map((a) => `- ${a.name} (${a.kind}${a.role ? `, ${a.role}` : ''})${a.meetings?.length ? `: ${a.meetings.map(meetingText).join('; ')}` : ''}${(a.todos || []).filter((t) => !t.done).length ? ` · to-dos: ${a.todos.filter((t) => !t.done).map((t) => t.text + (t.due ? ` (due ${t.due})` : '')).join('; ')}` : ''}`).join('\n')}`);
       const plans = ofType('plan');
       if (plans.length) parts.push(`## Registration plans\n${plans.map((p) => clip(JSON.stringify(p, (k, v) => (['id', 'updatedAt', 'createdAt', 'type', 'gcal'].includes(k) ? undefined : v)), 4000)).join('\n')}`);
-      parts.push(`## Connected\nGoogle Calendar: ${gcalOn() ? 'on' : 'off'}. Campus event lists: ${feeds().map((f) => f.name).join(', ') || 'none'}.`);
+      parts.push(`## Connected\nGoogle Calendar: ${gcalOn() ? 'on' : 'off'}. Canvas: ${canvasOn() ? 'on (use get_canvas)' : 'off'}. Campus event lists: ${feeds().map((f) => f.name).join(', ') || 'none'}.`);
       return parts.join('\n\n');
+    },
+
+    async get_canvas({ what = 'due', course = '' }) {
+      if (!canvasOn()) return "Canvas isn't connected. The student can connect it in Home → Calendar → ⚙ → Canvas (it takes about 5 minutes).";
+      await ready();
+      if (!CV.data) return `Couldn't read Canvas: ${CV.error || 'no data yet'}.`;
+      const stale = CV.error ? `\n\n(Note: the latest update failed (${CV.error}); this is from ${new Date(CV.at).toLocaleString()}.)` : '';
+      const q = course.toLowerCase().trim();
+      const ccs = canvasCourses();
+      const nameOf = (id) => hubCourseFor(id)?.name || ccs.find((c) => String(c.id) === String(id))?.name || '';
+      const pick = q ? ccs.filter((c) => `${c.name} ${c.code} ${hubCourseFor(c.id)?.name || ''}`.toLowerCase().includes(q)) : ccs;
+      const inCourse = (id) => !q || pick.some((c) => String(c.id) === String(id));
+      const dt = (s) => (s ? `${ymd(new Date(s))} ${new Date(s).toLocaleDateString('en-US', { weekday: 'short' })} ${hm(new Date(s))}` : 'no date');
+      if (what === 'grades')
+        return (
+          pick.map((c) => `- ${c.name}${c.code ? ` (${c.code})` : ''}: ${c.score == null ? 'no grade shown' : `${c.score}%${c.grade ? ` ${c.grade}` : ''}`}${hubCourseFor(c.id) ? ` · their course here: ${hubCourseFor(c.id).name}` : ''}`).join('\n') || 'No matching Canvas courses.'
+        ) + stale;
+      if (what === 'announcements') {
+        const list = (CV.data.announcements || []).filter((a) => inCourse(a.courseId)).sort((a, b) => (b.posted || '').localeCompare(a.posted || '')).slice(0, 15);
+        return (list.map((a) => `### ${a.title}\n${nameOf(a.courseId)} · ${dt(a.posted)}${a.author ? ` · ${a.author}` : ''}\n${clip(a.message, 1200)}`).join('\n\n') || 'No announcements in the last 3 weeks.') + stale;
+      }
+      if (what === 'course') {
+        if (!pick.length) return `No Canvas course matches "${course}". Courses: ${ccs.map((c) => c.name).join('; ')}`;
+        const c = pick[0];
+        let d;
+        try {
+          d = await canvasCourseDetail(c.id);
+        } catch (e) {
+          return `Couldn't read ${c.name} from Canvas: ${e.message}`;
+        }
+        const groups = new Map(d.groups.map((g) => [g.id, g]));
+        const lines = d.assignments.map((a) => `- ${a.name} | ${groups.get(a.group)?.name || ''} | due ${dt(a.due)} | ${a.score != null ? `${a.score}/${a.points ?? '?'}` : a.excused ? 'excused' : a.missing ? 'MISSING' : a.submitted ? 'submitted, not graded' : `not submitted (${a.points ?? '?'} pts)`}${a.late ? ' | late' : ''}`);
+        return `${c.name}${c.score != null ? ` · current grade ${c.score}%${c.grade ? ` ${c.grade}` : ''}` : ''}\nAssignment groups: ${d.groups.map((g) => `${g.name}${g.weight ? ` ${g.weight}%` : ''}`).join(', ') || 'none'}\n${lines.join('\n') || 'No assignments.'}`;
+      }
+      const done = new Set(getSettings().canvasDone || []);
+      const items = (CV.data.items || []).filter((i) => i.type !== 'calendar_event' && inCourse(i.courseId)).sort((a, b) => (a.due || '').localeCompare(b.due || ''));
+      return (
+        items
+          .map((i) => `- ${dt(i.due)} | ${TYPE_LABEL[i.type] || i.type} | ${i.title} | ${nameOf(i.courseId) || i.course}${i.points != null ? ` | ${i.points} pts` : ''} | ${i.excused ? 'excused' : i.graded ? 'graded' : i.submitted ? 'submitted' : i.missing ? 'MISSING' : done.has(i.id) || i.done ? 'marked done' : 'not submitted'}`)
+          .join('\n') || 'Nothing on their Canvas planner.'
+      ) + stale;
     },
 
     async propose_changes({ summary = '', changes = [] }) {

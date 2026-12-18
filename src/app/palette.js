@@ -65,6 +65,7 @@ export function commands() {
       ['grades', 'award', 'Home: Grades & GPA', 'marks scores'],
     ].map(([tab, ic, label, words]) => C(ic, label, () => openHub(tab), tab === 'today' ? 'Ctrl Alt H' : '', words)),
     C('sparkles', 'Ask Claude about my calendar, events, notes & grades', () => { openHub('today'); toggleAsk(true); }, '', 'assistant ai plan schedule help'),
+    C('study', 'Connect Canvas (what’s due, announcements, grades)', () => document.dispatchEvent(new CustomEvent('cnt-canvas-connect')), '', 'canvas lms assignments instructure'),
     C('plus', 'Add an event, exam or deadline', () => eventDialog({}), '', 'calendar new'),
     C(aiMode() === 'closed' ? 'globe' : 'book', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
     C('type', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),

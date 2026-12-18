@@ -64,7 +64,7 @@ export const dot = (color) => `<span class="hub-dot" style="background:${esc(col
 /** One line for an occurrence in lists (Today, agenda). */
 export function occRow(o, { showDay = false } = {}) {
   const time = o.allDay ? (showDay ? relDay(o.start) : 'All day') : `${showDay ? relDay(o.start) + ' · ' : ''}${fmtTime(o.start)}${o.end && o.kind !== 'todo' ? `–${fmtTime(o.end)}` : ''}`;
-  const kindIcon = o.kind === 'class' ? 'book' : o.kind === 'activity' ? 'users' : o.kind === 'google' ? 'calendar' : o.kind === 'todo' ? 'checklist' : o.kind === 'registerby' || o.kind === 'feed' ? 'ticket' : EVENT_KINDS[o.kind]?.icon || 'calendar';
+  const kindIcon = o.kind === 'class' ? 'book' : o.kind === 'activity' ? 'users' : o.kind === 'google' ? 'calendar' : o.kind === 'canvas' ? 'deadlines' : o.kind === 'todo' ? 'checklist' : o.kind === 'registerby' || o.kind === 'feed' ? 'ticket' : EVENT_KINDS[o.kind]?.icon || 'calendar';
   // Lists over several days put the day and time under the title, so long titles keep their room.
   if (showDay)
     return `<div class="occ stacked ${o.kind} ${o.done ? 'done' : ''}" data-key="${esc(o.key)}" tabindex="0">

@@ -45,6 +45,11 @@ export const DEFAULTS = {
   feeds: [], // event lists: [{ id, url, name, color, show }]
   feedHidden: [], // events marked "not interested"
   feedsSeeded: false, // Georgetown lists added on first open
+  canvasUrl: '', // the school's Canvas address, e.g. https://school.instructure.com
+  canvasBridge: '', // the student's Canvas bridge (Apps Script web app …/exec)
+  canvasKey: '', // private key the bridge checks
+  canvasMap: {}, // Canvas course id → app course id ('-' = not linked)
+  canvasDone: [], // Canvas items ticked off here
   gcalSync: false, // two-way sync of the hub calendar with Google Calendar (primary calendar)
   term: { name: '', start: '', end: '' }, // the current term: class meetings repeat between these dates
   gpaScale: '4.0',

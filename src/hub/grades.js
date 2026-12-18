@@ -8,6 +8,7 @@ import { getSettings, setSettings } from '../settings.js';
 import { H, ofType, saveItem, deleteItem, saveCourse, courseGrade, gpa, letterFor, LETTER_LIST, ymd } from './data.js';
 import { $, $$, esc, icon, dot } from './ui.js';
 import { refreshHub } from './hub.js';
+import { canvasCourseOf } from './canvas.js';
 
 const fmtPct = (p) => (p == null ? '—' : `${p.toFixed(1)}%`);
 const LETTER_MIN = { A: 93, 'A-': 90, 'B+': 87, B: 83, 'B-': 80, 'C+': 77, C: 73, 'C-': 70, 'D+': 67, D: 63, 'D-': 60, F: 0 };
@@ -77,6 +78,7 @@ function courseCard(c) {
   return `<div class="hub-card grade-card ${isOpen ? 'open' : ''}">
     <div class="grade-head" data-open="${c.id}">${dot(c.color)}<b>${esc(c.name)}</b>
       <span class="muted small">${c.grading?.credits ? `${c.grading.credits} cr` : 'no credits'}</span><span class="grow"></span>
+      ${((cc) => (cc && cc.score != null ? `<a class="pill canvas-pill" href="${esc(cc.url.replace(/\/?$/, '/grades'))}" target="_blank" rel="noopener" title="Your current grade in Canvas">Canvas ${esc(String(cc.score))}%${cc.grade ? ` ${esc(cc.grade)}` : ''}</a>` : ''))(canvasCourseOf(c.id))}
       <span class="grade-pct">${fmtPct(cg.pct)}</span><span class="pill">${esc(cg.letter || '—')}${c.grading?.final ? ' (final)' : ''}</span>
       ${icon(isOpen ? 'chevron' : 'right', 14)}</div>
     ${
