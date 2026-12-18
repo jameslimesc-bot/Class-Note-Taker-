@@ -16,6 +16,7 @@ import { cardEditor } from './flashcards.js';
 import { askMode } from './dialogs.js';
 import { sketchImage } from './drawing.js';
 import { switchTab } from './panels.js';
+import { hubForChat, toolStatus } from '../hub/tools-ui.js';
 
 export function renderChat() {
   const thread = S.note?.chat || [];
@@ -47,6 +48,7 @@ export function messageEl(m) {
     </div></div>`);
   $('.body', el).innerHTML = renderMarkdown(m.display, { cites: m.cites });
   bindCites(el, m.cites);
+  if (m.outcome) $('.body', el).insertAdjacentHTML('afterend', `<div class="ai-confirm decided"><div class="ac-head">${icon('check', 14)} ${esc(m.outcome)}</div></div>`);
   el.querySelector('.actions').onclick = (e) => {
     const a = e.target.closest('button')?.dataset.a;
     if (!a) return;
@@ -202,6 +204,15 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
   S.abort = new AbortController();
   await saveNow();
   let raf;
+  // The hub tools: the assistant can look at the calendar, campus events, other lectures and grades,
+  // and propose changes the student approves on a card here.
+  const hub = hubForChat({
+    signal: S.abort.signal,
+    place: (card) => {
+      live.insertBefore(card, $('.status-line', live));
+      els.chat.scrollTop = els.chat.scrollHeight;
+    },
+  });
   try {
     const res = await ask({
       course: S.course,
@@ -216,6 +227,7 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
       aiMode: askMode(),
       sketch: sketchOverride ?? (getSettings().viewMode === 'draw' ? await sketchImage() : null),
       drive: driveForChat(),
+      hub,
       interim: recording ? $('#interim')?.textContent || '' : '',
       signal: S.abort.signal,
       onUpdate: ({ text, cites, status }) => {
@@ -224,7 +236,7 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
           const stick = els.chat.scrollHeight - els.chat.scrollTop - els.chat.clientHeight < 60;
           $('.body', live).innerHTML = renderMarkdown(text, { cites });
           $('.body', live).classList.toggle('typing', status !== 'done');
-          $('.status-line', live).textContent = { searching: 'Searching the web…', 'searching-drive': 'Searching your Google Drive…', 'reading-drive': 'Reading a file from your Google Drive…' }[status] || (status === 'thinking' && !text ? 'Thinking…' : '');
+          $('.status-line', live).textContent = toolStatus(status) || { searching: 'Searching the web…', 'searching-drive': 'Searching your Google Drive…', 'reading-drive': 'Reading a file from your Google Drive…' }[status] || (status === 'thinking' && !text ? 'Thinking…' : '');
           bindCites(live, cites);
           if (stick) els.chat.scrollTop = els.chat.scrollHeight;
         });
@@ -239,6 +251,7 @@ export async function sendQuestion(question, { style, selection, sketch: sketchO
       toast('Started a fresh conversation (the earlier one could not be continued). Your old messages are kept in the note backup.', { ms: 7000 });
     }
     if (clock) res.userMsg.clock = clock;
+    if (hub.cards.length) res.assistantMsg.outcome = hub.cards.map((c) => c.textContent.trim()).join(' · ');
     note.chat.push(res.userMsg, res.assistantMsg);
     if (getSettings().webSearch && webState.unavailable && !S.webWarned) {
       S.webWarned = true;

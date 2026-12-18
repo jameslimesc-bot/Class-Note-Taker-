@@ -221,6 +221,7 @@ export const EVENT_KINDS = {
   signup: { label: 'Sign-up event', color: '#af52de', icon: 'ticket' },
   registration: { label: 'Registration date', color: '#ff2d55', icon: 'clipboard' },
   reminder: { label: 'Reminder', color: '#8e8e93', icon: 'bell' },
+  study: { label: 'Study block', color: '#34c759', icon: 'study' },
 };
 export const ACTIVITY_KINDS = {
   club: { label: 'Club' },

@@ -9,6 +9,7 @@ import { $, $$, esc, icon, occRow, dot } from './ui.js';
 import { classNow, openLecture, setTab, refreshHub } from './hub.js';
 import { eventDialog, openOccurrence, parseQuick, toggleTodo } from './events.js';
 import { feedOccurrences, shownFeeds } from './feeds.js';
+import { askHub, looksLikeQuestion } from './askhub.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -76,7 +77,7 @@ export function renderToday(box) {
   box.innerHTML = `
     <div class="today-head">
       <div><h1>${greeting()}</h1><div class="muted">${esc(fmtDay(now, { weekday: 'long', month: 'long', day: 'numeric' }))}${week ? ` · ${esc(week)}` : ''}</div></div>
-      <form class="quick-add" id="quickAdd"><input id="quickText" placeholder="Add anything: “Chem quiz Fri 2pm”, “Lab report due Mar 14”…" autocomplete="off" /><button class="primary" type="submit">${icon('plus', 14)} Add</button></form>
+      <form class="quick-add" id="quickAdd"><input id="quickText" placeholder="Add “Chem quiz Fri 2pm”, or ask “what's due this week?”" autocomplete="off" /><button class="primary" type="submit">${icon('plus', 14)} Add</button></form>
     </div>
     <div class="today-grid">${cols.map((c) => `<div class="col">${c}</div>`).join('')}</div>`;
 
@@ -109,6 +110,10 @@ export function renderToday(box) {
     e.preventDefault();
     const text = $('#quickText', box).value.trim();
     if (!text) return;
+    if (looksLikeQuestion(text)) {
+      $('#quickText', box).value = '';
+      return askHub(text);
+    }
     const ev = parseQuick(text);
     // A to-do-like line with no time and "due"/"deadline" becomes a deadline; anything else an event.
     const saved = await saveItem(ev);

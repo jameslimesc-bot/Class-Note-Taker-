@@ -282,9 +282,23 @@
           <nav class="hub-tabs" role="tablist"></nav>
           <span class="grow"></span>
           <button id="gcalChip" class="gcal-chip" title="Google Calendar"></button>
+          <button id="hubAskBtn" class="ask-btn" title="Ask Claude about your schedule, events, notes and grades"><i data-i="sparkles" data-size="15"></i> Ask Claude</button>
           <button id="hubClose" class="icon-btn" title="Back to your notes (Esc)"><i data-i="x"></i></button>
         </header>
-        <div id="hubBody" class="hub-body"></div>
+        <div class="hub-main">
+          <div id="hubBody" class="hub-body"></div>
+          <aside id="hubAsk" class="hub-ask" hidden aria-label="Ask Claude">
+            <div class="ha-head"><b><i data-i="sparkles" data-size="15"></i> Ask Claude</b><span class="grow"></span>
+              <button id="hubAskNew" class="link" type="button">New chat</button>
+              <button id="hubAskClose" class="icon-btn" type="button" title="Close (Esc)"><i data-i="x" data-size="15"></i></button></div>
+            <div id="hubChat" class="chat"></div>
+            <form id="hubAskForm" class="ask-form">
+              <div class="ask-row"><textarea id="hubAskInput" rows="2" placeholder="Ask about your week, events, notes, grades…"></textarea>
+                <button id="hubAskSend" class="send" type="submit" title="Send (Enter)"><i data-i="send" data-size="16"></i></button>
+                <button id="hubAskStop" class="send stop" type="button" title="Stop" hidden><i data-i="stop" data-size="14"></i></button></div>
+            </form>
+          </aside>
+        </div>
       </section>
 
       <div id="panelResizer" class="resizer" title="Drag to resize (double-click to reset)"></div>

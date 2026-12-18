@@ -27,6 +27,7 @@ import { switchTab, toggleFocus, togglePanel, toggleSidebar, toggleTheme } from 
 import { finishLecture } from './finish.js';
 import { openRewrite } from './rewrite.js';
 import { syncNow } from './libsync.js';
+import { toggleAsk } from '../hub/askhub.js';
 
 // ---------- Command palette (Ctrl+P) ----------
 // One search box for every action, every lecture in every course, and text inside your notes.
@@ -63,6 +64,7 @@ export function commands() {
       ['registration', 'clipboard', 'Home: Registration planner', 'next term courses sections credits'],
       ['grades', 'award', 'Home: Grades & GPA', 'marks scores'],
     ].map(([tab, ic, label, words]) => C(ic, label, () => openHub(tab), tab === 'today' ? 'Ctrl Alt H' : '', words)),
+    C('sparkles', 'Ask Claude about my calendar, events, notes & grades', () => { openHub('today'); toggleAsk(true); }, '', 'assistant ai plan schedule help'),
     C('plus', 'Add an event, exam or deadline', () => eventDialog({}), '', 'calendar new'),
     C(aiMode() === 'closed' ? 'globe' : 'book', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
     C('type', `Answers: switch to ${s.answerStyle === 'quick' ? 'Deep' : 'Quick'}`, () => setStyle(s.answerStyle === 'quick' ? 'deep' : 'quick'), 'Ctrl Shift D'),

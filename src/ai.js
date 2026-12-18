@@ -324,7 +324,7 @@ export async function streamAnswer(params, sourceMap, { onUpdate, signal, client
         if (t === 'text') status = 'writing';
         else if (t === 'thinking') status = 'thinking';
         else if (t === 'server_tool_use') status = 'searching';
-        else if (t === 'tool_use') status = ev.content_block.name === 'drive_read' ? 'reading-drive' : 'searching-drive';
+        else if (t === 'tool_use') status = { drive_read: 'reading-drive', drive_search: 'searching-drive' }[ev.content_block.name] || `tool:${ev.content_block.name}`;
         else continue;
         emit();
       } else if (ev.type === 'content_block_delta') {
@@ -510,7 +510,7 @@ async function runDriveTool(drive, name, input) {
  * Ask a question in the lecture's chat thread.
  * thread: [{role, api (content sent/received), display}] persisted on the note.
  */
-export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, drive, interim = '', onUpdate, signal }) {
+export async function ask({ course, sources, note, transcript, thread, question, selection, focusIds = [], style, aiMode = 'open', sketch, drive, hub, home = false, interim = '', onUpdate, signal }) {
   const s = getSettings();
   style = style || s.answerStyle;
   const mode = contextMode(sources);
@@ -554,7 +554,9 @@ export async function ask({ course, sources, note, transcript, thread, question,
   const focusNames = focusIds.map((id) => sources.find((x) => x.id === id)?.name).filter(Boolean);
   if (focusNames.length) turn.push(block(`Today's lecture material: ${focusNames.join(', ')}.`));
   if (sketch) turn.push(...sketchBlocks(sketch));
-  turn.push(block(`${modeText(aiMode)}\n\n${STYLES[style] || STYLES.quick}\n\nQuestion: ${question}`));
+  // The hub tools (calendar, events, notes, grades) need to know what "today" is.
+  if (hub?.context) turn.push(block(hub.context));
+  turn.push(block(`${home ? '' : `${modeText(aiMode)}\n\n`}${STYLES[style] || STYLES.quick}\n\nQuestion: ${question}`));
 
   const isFirst = history.length === 0;
   const sendContent = isFirst && full ? [...full.blocks, ...turn] : turn;
@@ -562,16 +564,16 @@ export async function ask({ course, sources, note, transcript, thread, question,
   const last = { ...sendContent[sendContent.length - 1], cache_control: { type: 'ephemeral' } };
   messages.push({ role: 'user', content: [...sendContent.slice(0, -1), last] });
 
-  if (!sources.length) {
+  if (!sources.length && !home) {
     messages[messages.length - 1].content.unshift(
       block(aiMode === 'closed' ? '(No course sources have been added yet: rely only on the student\'s notes and transcript.)' : '(No course sources have been added yet, so answer from general knowledge.)'),
     );
   }
 
-  const tools = [...(drive ? DRIVE_TOOLS : []), ...(web ? [web] : [])];
+  const tools = [...(drive ? DRIVE_TOOLS : []), ...(hub ? hub.tools : []), ...(web ? [web] : [])];
   const quickModel = style !== 'deep' && s.quickModel ? s.quickModel : undefined;
   const params = requestParams({ course, messages, effort: style === 'deep' ? 'medium' : 'low', maxTokens: style === 'deep' ? 32000 : 16000, extra: tools.length ? { tools } : {}, model: quickModel });
-  const clientTools = drive ? { run: (name, input) => runDriveTool(drive, name, input) } : null;
+  const clientTools = drive || hub ? { run: (name, input) => (hub?.names.has(name) ? hub.run(name, input) : runDriveTool(drive, name, input)) } : null;
   let result;
   let fresh = false;
   try {

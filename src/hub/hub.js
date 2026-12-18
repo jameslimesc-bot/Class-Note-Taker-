@@ -1,4 +1,5 @@
 // The student hub: a full-page view with Today, Schedule, Calendar, Activities, Registration and Grades.
+import { wireAsk, askOpen, toggleAsk } from './askhub.js';
 import { icon, hydrateIcons } from '../icons.js';
 import { getSettings, setSettings } from '../settings.js';
 import { $, $$, S, els } from '../main.js';
@@ -178,6 +179,7 @@ export function wireHub() {
     if (b) setTab(b.dataset.tab);
   };
   $('#hubClose').onclick = () => closeHub();
+  wireAsk();
   $('#hubSide').onclick = () => document.getElementById('sidebarToggle')?.click();
   $('#gcalChip').onclick = () => gcalChipClick();
   $('#homeBtn').onclick = () => (hub.open ? closeHub() : openHub());
@@ -192,6 +194,7 @@ export function wireHub() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !hub.open || els.modal?.open || document.querySelector('dialog[open]')) return;
     if (e.target.closest?.('input, textarea, select')) return e.target.blur();
+    if (askOpen()) return toggleAsk(false);
     closeHub();
   });
   document.addEventListener('cnt-gcal-off', async () => {
