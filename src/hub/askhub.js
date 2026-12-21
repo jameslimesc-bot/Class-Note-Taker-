@@ -25,7 +25,7 @@ const save = (thread) => {
   } catch {}
 };
 
-const EXAMPLES = ["What's on this week, and what's due?", 'Find career or economics events I could go to on Thursday', 'Plan study time for my next exam', 'Where in my notes did we cover…'];
+const EXAMPLES = ["What's on this week, and what's due?", 'Find career or economics events I could go to on Thursday', 'Plan my week', 'Where in my notes did we cover…'];
 
 export function askOpen() {
   return !$('#hubAsk')?.hidden;
@@ -76,7 +76,8 @@ function render() {
       (b) =>
         (b.onclick = () => {
           const t = b.textContent;
-          if (t.endsWith('…')) {
+          if (t === 'Plan my week') import('./planner.js').then((m) => m.plannerDialog());
+          else if (t.endsWith('…')) {
             $('#hubAskInput').value = t.replace('…', ' ');
             $('#hubAskInput').focus();
           } else askHub(t);
@@ -94,15 +95,21 @@ function setBusy(b) {
   $('#hubAskStop').hidden = !b;
 }
 
-export async function askHub(question) {
+/**
+ * Ask Claude something. `display` is what the chat shows for a long prepared request; `fresh` starts a new
+ * conversation; `onDone(answer)` gets the finished answer text.
+ */
+export async function askHub(question, { display = '', fresh = false, onDone } = {}) {
   question = (question || '').trim();
   if (!question) return;
   if (A.busy) return toast('Still answering… press ■ to stop it first.');
   if (!askOpen()) toggleAsk(true);
   const box = $('#hubChat');
+  if (fresh) save([]);
   let thread = load().filter((m) => m.role !== 'error');
   if (!thread.length) box.innerHTML = '';
-  box.appendChild(msgEl({ role: 'user', display: question }));
+  const shown = display || question;
+  box.appendChild(msgEl({ role: 'user', display: shown }));
   const live = document.createElement('div');
   live.className = 'msg assistant';
   live.innerHTML = '<div class="md body"></div><div class="status-line">Thinking…</div>';
@@ -147,12 +154,16 @@ export async function askHub(question) {
     });
     cancelAnimationFrame(raf);
     const outcome = hub.cards.map((c) => c.textContent.trim()).join(' · ');
-    const userMsg = { role: 'user', display: question, api: [], at: Date.now() };
+    const userMsg = { role: 'user', display: shown, api: [], at: Date.now() };
     const assistantMsg = { role: 'assistant', display: res.assistantMsg.display, cites: res.assistantMsg.cites, api: [], outcome, at: Date.now() };
     thread = res.fresh ? [] : thread;
     save([...thread, userMsg, assistantMsg]);
     live.replaceWith(msgEl(assistantMsg));
     box.scrollTop = box.scrollHeight;
+    try {
+      onDone?.(assistantMsg.display, outcome);
+    } catch {}
+    document.dispatchEvent(new CustomEvent('cnt-hub-changed', { detail: { type: 'ask-done' } }));
   } catch (e) {
     cancelAnimationFrame(raf);
     live.remove();

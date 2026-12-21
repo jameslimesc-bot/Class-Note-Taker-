@@ -12,6 +12,8 @@ import { feedOccurrences, shownFeeds } from './feeds.js';
 import { askHub, looksLikeQuestion } from './askhub.js';
 import { canvasOn, canvasAnnouncements, CV } from './canvas.js';
 import { P as PL } from './plaud.js';
+import { plannerCards } from './planner.js';
+import { pomo } from '../app/pomodoro.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -31,8 +33,16 @@ export function renderToday(box) {
   const campus = shownFeeds().length ? feedOccurrences(now, addDays(d0, 4)).slice(0, 6) : null;
   const hasSetup = H.courses.some((c) => c.meetings?.length);
   const news = canvasOn() ? canvasAnnouncements(4).slice(0, 4) : [];
+  const plan = plannerCards(now);
+  const focus = !on && todayOcc.find((o) => o.kind === 'study' && o.end > now && o.start - now < 15 * 60000);
 
-  const nowCard = on
+  const nowCard = focus
+    ? `<div class="hub-card now-card" style="--c:${esc(focus.color || '#34c759')}">
+        <div class="now-label">${focus.start <= now ? 'Focus block now' : `Focus block at ${fmtTime(focus.start)}`} · until ${fmtTime(focus.end)}</div>
+        <div class="now-title">${esc(focus.title)}</div>${focus.courseId ? `<div class="muted">${esc(courseById(focus.courseId)?.name || '')}</div>` : ''}
+        <div class="row">${pomo.running ? `<span class="muted small">${icon('timer', 13)} Focus timer running</span>` : `<button class="primary" data-focus>${icon('timer', 14)} Start focus timer</button>`}${focus.courseId ? `<button data-open="${focus.courseId}">${icon('file', 14)} Open notes</button>` : ''}</div>
+      </div>`
+    : on
     ? `<div class="hub-card now-card" style="--c:${esc(on.color)}">
         <div class="now-label">${on.start <= now ? 'On now' : `Starts at ${fmtTime(on.start)}`} · until ${fmtTime(on.end)}</div>
         <div class="now-title">${esc(on.title)}</div>
@@ -59,6 +69,7 @@ export function renderToday(box) {
     soon: soon.length
       ? `<div class="hub-card"><h3>${icon('cal-clock', 15)} Coming up</h3><div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div></div>`
       : '',
+    plan: plan.nudge + plan.plan,
     plaud: PL.fresh?.length
       ? `<div class="hub-card lb-card"><h3>${icon('audio', 15)} ${PL.fresh.length} new recording${PL.fresh.length === 1 ? '' : 's'}</h3><p class="muted small">${esc(PL.fresh.slice(0, 3).map((f) => f.name).join(' · '))}</p><div class="row"><button class="primary" data-plaud>${icon('sparkles', 14)} Turn into notes</button></div></div>`
       : '',
@@ -85,7 +96,7 @@ export function renderToday(box) {
   };
   if (!cards.now && !cards.today && !cards.due && !cards.soon)
     cards.today = `<div class="hub-card quiet-card"><p><b>Nothing scheduled or due.</b></p><p class="muted">Type an exam, deadline or event in the box above${hasSetup ? '' : `, and add your class times in <button class="link" data-tab="schedule">Schedule</button> so the right lecture opens when class starts`}.</p></div>`;
-  const cols = [[cards.now, cards.today, cards.due], [cards.plaud, cards.soon, cards.canvas, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
+  const cols = [[cards.now, cards.today, cards.due], [cards.plan, cards.plaud, cards.soon, cards.canvas, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
 
   box.innerHTML = `
     <div class="today-head">
@@ -102,6 +113,12 @@ export function renderToday(box) {
     el.onkeydown = (e) => e.key === 'Enter' && open();
   });
   $$('[data-tab]', box).forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  $$('[data-plan]', box).forEach((b) => (b.onclick = () => import('./planner.js').then((m) => m.plannerDialog())));
+  $('[data-plan-open]', box)?.addEventListener('click', () => import('./planner.js').then((m) => m.openPlanInChat()));
+  $('[data-focus]', box)?.addEventListener('click', () => {
+    if (!pomo.running) pomo.toggle();
+    refreshHub();
+  });
   $('[data-plaud]', box)?.addEventListener('click', () => import('./plaud.js').then((m) => m.plaudDialog()));
   $('[data-canvas]', box)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('cnt-canvas-connect')));
   $$('[data-open]', box).forEach((b) => (b.onclick = () => openLecture(b.dataset.open)));

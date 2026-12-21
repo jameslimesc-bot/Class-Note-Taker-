@@ -1419,3 +1419,15 @@ a.btn:hover { background: var(--fill-2); }
   .lb-row { grid-template-columns: auto minmax(0, 1fr); }
   .lb-row select, .lb-row .lb-state, .lb-row [data-skip] { grid-column: 2; justify-self: start; }
 }
+
+/* Sunday Planner */
+.plan-form { display: flex; flex-direction: column; gap: 12px; }
+.plan-form > p { margin: 0; }
+.plan-form textarea { width: 100%; }
+.plan-form .row label { display: flex; align-items: center; gap: 6px; }
+.plan-form .row input, .plan-form .row select { margin: 0; }
+.week-plan .md { font-size: 13.5px; line-height: 1.5; }
+.week-plan .md ul { margin: 4px 0; padding-left: 18px; }
+.week-plan .md p { margin: 4px 0; }
+.week-plan .card-foot { display: flex; gap: 14px; }
+.plan-nudge .row { margin-top: 8px; }
