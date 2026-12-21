@@ -46,6 +46,7 @@ export const DEFAULTS = {
   feedHidden: [], // events marked "not interested"
   feedsSeeded: false, // Georgetown lists added on first open
   planner: null, // Sunday Planner preferences { start, end, len, perDay, prefs, remind }
+  readingDrafter: null, // Reading-response drafter { words, lectures, voice (your writing samples), prompts: {courseId: prompt} }
   plaudFolder: null, // Lecture Brain: the Drive folder with recording transcripts { id, name }
   plaudSkipped: [], // transcript files the student chose not to import
   gmail: false, // Ask Claude can search and read Gmail (read-only, with the Google sign-in)

@@ -988,6 +988,58 @@ export async function lectureBrain({ course, transcript, fileName = '', date = '
   return structured({ course, content, schema, effort: 'low', what: 'the lecture notes', signal });
 }
 
+// ---------- Reading-response drafter ----------
+
+/**
+ * A first draft of a reading response in the student's voice. The parts that need the student's own
+ * judgment are left as [[YOUR TURN: question]] markers instead of being written for them.
+ * `reading` is { name, text } with page labels in the text, or { name, pdf } (base64).
+ */
+export async function draftReadingResponse({ course, reading, assignment = '', words = 500, angle = '', voice = '', lectures = '', signal }) {
+  const content = [];
+  if (reading.pdf) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: reading.pdf }, title: reading.name || 'Reading' });
+  else content.push(block(`<reading name="${(reading.name || '').replace(/"/g, '')}">\n${reading.text.slice(0, 220000)}\n</reading>`));
+  if (lectures) content.push(block(`<my_lecture_notes>\n${lectures}\n</my_lecture_notes>`));
+  if (voice) content.push(block(`<my_writing>\n${voice.slice(0, 16000)}\n</my_writing>`));
+  content.push(
+    block(
+      [
+        `Draft my response to this reading for ${course?.name || 'my class'}.`,
+        assignment ? `<assignment_prompt>\n${assignment}\n</assignment_prompt>` : 'No prompt was given: write a standard reading response (the main argument, how it is supported, an evaluation, and a connection to the course).',
+        `Length: about ${words} words for the draft.`,
+        angle ? `What I want to focus on or argue: ${angle}` : '',
+        '',
+        'This is a starting point I will rewrite, not something to hand in. So:',
+        voice
+          ? '- Write in my voice, judging by <my_writing>: my sentence length, vocabulary, how I open and structure paragraphs, how formal I am. Match the style; do not copy sentences from it.'
+          : '- Write like a capable student: first person where natural, plain and direct, varied sentence length.',
+        '- Avoid the usual AI tells: no em dashes, no "delve", "tapestry", "multifaceted", "nuanced interplay", "it is important to note", "in conclusion", no rule-of-three flourishes or empty summary sentences.',
+        '- Represent the reading accurately and specifically: its actual argument, evidence, cases and numbers.',
+        lectures ? '- Where it genuinely fits, connect the reading to what was said in my lectures (name the lecture topic).' : '',
+        '- Where the response needs MY judgment (my own evaluation, whether I agree, a personal or policy example, which critique I find strongest), do not decide for me. Put a marker [[YOUR TURN: a specific question I should answer here]] in that spot, with a short neutral scaffold around it so the paragraph still reads. Use 3 to 6 markers.',
+        '- Quote only words that are actually in the reading, and give the page when the reading shows page numbers (e.g. "(p. 14)"). Never invent a quote or a page.',
+        '',
+        'Return:',
+        '- title: a short title for the response.',
+        '- draft: the response in Markdown (paragraphs; a heading only if the prompt asks for sections), with the markers in place.',
+        '- your_turn: one entry per marker, in order: the question and why it matters for the grade or argument.',
+        '- quotes: 3 to 6 short passages worth quoting or checking, verbatim, with page ("" if none) and how I could use each.',
+        "- fit: 1-3 sentences on how the draft answers the prompt and anything the prompt asks for that the draft doesn't cover yet.",
+      ]
+        .filter((l) => l !== '')
+        .join('\n'),
+    ),
+  );
+  const schema = obj({
+    title: str,
+    draft: str,
+    your_turn: arr(obj({ question: str, why: str })),
+    quotes: arr(obj({ quote: str, page: str, use: str })),
+    fit: str,
+  });
+  return structured({ course, content, schema, effort: 'medium', what: 'the draft', signal });
+}
+
 // ---------- Syllabus import ----------
 
 /**

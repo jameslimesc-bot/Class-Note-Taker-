@@ -25,7 +25,7 @@ const save = (thread) => {
   } catch {}
 };
 
-const EXAMPLES = ["What's on this week, and what's due?", 'Find career or economics events I could go to on Thursday', 'Plan my week', 'Where in my notes did we cover…'];
+const EXAMPLES = ["What's on this week, and what's due?", 'Find career or economics events I could go to on Thursday', 'Plan my week', 'Draft a reading response', 'Where in my notes did we cover…'];
 
 export function askOpen() {
   return !$('#hubAsk')?.hidden;
@@ -77,6 +77,7 @@ function render() {
         (b.onclick = () => {
           const t = b.textContent;
           if (t === 'Plan my week') import('./planner.js').then((m) => m.plannerDialog());
+          else if (t === 'Draft a reading response') import('./reading.js').then((m) => m.readingDialog());
           else if (t.endsWith('…')) {
             $('#hubAskInput').value = t.replace('…', ' ');
             $('#hubAskInput').focus();

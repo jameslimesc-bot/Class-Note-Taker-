@@ -68,6 +68,7 @@ export function commands() {
     C('study', 'Connect Canvas (what’s due, announcements, grades)', () => document.dispatchEvent(new CustomEvent('cnt-canvas-connect')), '', 'canvas lms assignments instructure'),
     C('file', 'Import a syllabus (dates, grading weights, class times)', () => import('../hub/syllabus.js').then((m) => m.syllabusDialog()), '', 'course outline schedule exams'),
     C('calendar', 'Plan my week (Sunday Planner)', () => import('../hub/planner.js').then((m) => m.plannerDialog()), '', 'weekly plan schedule focus blocks study sunday'),
+    C('book', 'Draft a reading response (in my voice)', () => import('../hub/reading.js').then((m) => m.readingDialog()), '', 'reading review response essay write draft pdf article'),
     C('audio', 'Lecture Brain: import recording transcripts (Plaud)', () => import('../hub/plaud.js').then((m) => m.plaudDialog()), '', 'plaud recorder transcript drive import lectures'),
     C('plus', 'Add an event, exam or deadline', () => eventDialog({}), '', 'calendar new'),
     C(aiMode() === 'closed' ? 'globe' : 'book', `Assistant mode: switch to ${aiMode() === 'closed' ? 'Open (plus general knowledge)' : 'Closed (course material only)'}`, () => setAiMode(aiMode() === 'closed' ? 'open' : 'closed'), 'Ctrl Alt O'),
