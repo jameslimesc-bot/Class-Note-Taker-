@@ -2,6 +2,7 @@
 import { HUB_TOOLS, HUB_TOOL_NAMES, TOOL_STATUS, hubTools, hubContextLine } from './tools.js';
 import { esc, icon } from './ui.js';
 import { canvasOn } from './canvas.js';
+import { gmailOn } from './gmail.js';
 
 export { TOOL_STATUS };
 
@@ -43,7 +44,7 @@ export function hubForChat({ place, signal }) {
       signal?.addEventListener('abort', () => finish([], 'Stopped: nothing changed'));
       ok.focus({ preventScroll: true });
     });
-  return { tools: HUB_TOOLS.filter((t) => t.name !== 'get_canvas' || canvasOn()), names: HUB_TOOL_NAMES, context: hubContextLine(), run: hubTools({ confirm }).run, cards };
+  return { tools: HUB_TOOLS.filter((t) => (t.name !== 'get_canvas' || canvasOn()) && (!/_email$/.test(t.name) || gmailOn())), names: HUB_TOOL_NAMES, context: hubContextLine(), run: hubTools({ confirm }).run, cards };
 }
 
 /** The status line text for a tool the assistant is using. */

@@ -21,7 +21,9 @@ Click **Home** in the sidebar (**Ctrl Alt H**). The app opens here each morning 
 - **Schedule.** Set the term dates and each course's class times (lectures, labs, tutorials). You get a weekly timetable, clashes are flagged, and the week number of the term shows on Today.
 - **Calendar.** Month, week and agenda views of classes, activities, exams, deadlines, sign-ups, to-dos and your Google Calendar. Double-click a day or time to add an event.
 - **✨ Ask Claude.** One assistant that sees the whole hub: your class times, Google calendars, deadlines and to-dos, the campus event lists, every lecture's notes across all courses, grades, activities and registration plans. Open it with **Ask Claude** at the top of Home, or just type a question into Today's box (*"what's due this week?"*); anything that isn't a question is still added as an event. Try *"find career or economics events I could go to on Thursday"*, *"plan study time for my next exam"*, *"where did we cover the Solow model?"* or *"what do I need on the final for an A−?"*. It can add events and study blocks to your calendar (and Google Calendar), add campus events or hide ones you don't want, but only after you approve them on a card in the chat (untick anything you don't want). The same tools work in the lecture's Assistant tab. It uses your Anthropic API key; nothing is sent anywhere else.
-- **🎓 Canvas.** What's due (with submitted / missing status), new announcements and your current grade in each course, in Home, the calendar and Grades, and Ask Claude can read them (*"what's due on Canvas this week?"*, *"what's my grade breakdown in Econ?"*). Tick things off in Due soon. It only reads Canvas; it never submits anything. Setup takes about 5 minutes, once: see [Canvas](#5-canvas-optional).
+- **📄 Syllabus import.** In **Home → Schedule** or **Grades → Import a syllabus** (or Ctrl K), choose the syllabus (PDF, Word or text, or a file already in the course) and Claude lists the class times, grading weights, exams, due dates, days off and term dates it found. Tick what to keep and click **Add**: dates go to your calendar (and Google Calendar), weights to Grades, days off out of your timetable. Past dates and ones already in your calendar start unticked.
+- **✉️ Gmail (read-only).** Connect it in **Settings → Hub & calendar → Gmail** and Ask Claude can search and read your email: *"anything from my professors this week?"*, *"did the career center send the fair details?"*. It can't send, delete or change anything, and it treats what emails say as information, not instructions. Deadlines it finds go on an approval card like everything else.
+- **🎓 Canvas.** What's due (with submitted / missing status), new announcements and your current grade in each course, in Home, the calendar and Grades, and Ask Claude can read them (*"what's due on Canvas this week?"*, *"what's my grade breakdown in Econ?"*). Tick things off in Due soon. It only reads Canvas; it never submits anything. Setup takes about 5 minutes, once: see [Canvas](#6-canvas-optional).
 - **Events.** All your event lists on one page: the campus calendar, your school's and department's event pages, clubs, the career center. Paste a page or its iCal / RSS link (university Localist calendars and pages with event data work too). **Georgetown is built in:** the university calendar (events.georgetown.edu) and HoyaLink clubs are added on first open, and *Calendars & feeds* has one-click lists for Student events, Careers, Lectures, Social, Registrar dates, SFS, McCourt and GHD. An event that's in more than one list shows once. Search them, filter by list, add the ones you want to your calendar in one click (they sync to Google Calendar), or hide them. The next few days also show on Today, and the calendar can show them all (tick *Event lists*).
 - **Activities.** Clubs, teams, a job or volunteering, each with its regular times, a to-do list and its events. **Events and sign-ups** tracks talks, fairs and trips: whether you're going, and the date to register by.
 - **Registration.** Plan next term: list course options with their sections and times, mark them wishlist / planned / registered / waitlisted, see clashes, your week and your credits against a goal. Keep registration dates (they go on the calendar). Once registered, **Turn registered courses into my courses** creates them with their class times.
@@ -157,7 +159,15 @@ Uses the same Google Cloud project and Client ID as Drive:
 
 The hub writes to your main (primary) calendar. It only changes events it created itself (they say "Added from Class Notes"); your other events are shown read-only. To add your class times as weekly events, set the term dates in **Home → Schedule** and tick **Add my timetable to Google Calendar**.
 
-### 5. Canvas (optional)
+### 5. Gmail (optional, read-only)
+Uses the same Google Cloud project and Client ID:
+1. **APIs & Services → Library**: search **Gmail API** and click **Enable**.
+2. **OAuth consent screen → Data access**: add `.../auth/gmail.readonly`. Google marks this scope as restricted: while your app is in *Testing* with yourself as a test user, it works, with a one-time "unverified app" warning.
+3. In the app: **Settings → Hub & calendar → Connect Gmail**, and tick the Gmail box when Google asks.
+
+It reads the Google account you're signed in with. School accounts often block this: forward your school mail to a personal Gmail and connect that one instead.
+
+### 6. Canvas (optional)
 Canvas doesn't let web apps read it from the browser, so you make a small **bridge**: a Google Apps Script in your own Google account that reads Canvas with your Canvas access token and hands the data to the app. Your token stays in your script; the app only stores the script's address and a private key.
 1. In the app: **Home → Calendar → ⚙️ → Connect Canvas** (or Settings → Hub & calendar, or Ctrl K → *Canvas*). Type your Canvas address.
 2. In Canvas: **Account → Settings → Approved integrations → + New access token**. Copy the token.
@@ -189,6 +199,7 @@ If you change the script later (a new token, say), use **Deploy → Manage deplo
 - When you ask a question, the relevant course material, your current notes and the recent transcript are sent to the Anthropic API to produce the answer.
 - Live transcription uses your browser's built-in speech recognition. In Chrome, that sends audio to Google's speech service.
 - Google access is read-only for your files. The app can write only the note files it creates itself.
+- **Gmail**: emails are read only when you ask Ask Claude something that needs them, and the parts it reads are sent to Anthropic with your question. Nothing is stored.
 - **Canvas** data goes from Canvas to your own Apps Script and from there to your browser, and is cached on this device. Disconnecting clears it and the key; delete the Apps Script project too (and the token in Canvas) if you won't reconnect.
 
 ## Development

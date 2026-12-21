@@ -178,6 +178,9 @@ export function settingsDialog(section) {
             <div class="row"><button type="button" id="gcalConnectBtn">Connect Google Calendar</button></div>
           </div>
           <div class="set-card">
+            <div class="row"><span><b>Gmail</b><br /><small class="hint" id="gmailInfo">${s.gmail ? 'Connected, read-only: Ask Claude can search and read your email. It can’t send or change anything.' : 'Let Ask Claude search and read your email (read-only), e.g. “anything from my professors this week?”. Uses your Google sign-in; turn on the Gmail API first (README → “Gmail”).'}</small></span><span class="grow"></span><button type="button" id="gmailBtn">${s.gmail ? 'Disconnect' : 'Connect Gmail'}</button></div>
+          </div>
+          <div class="set-card">
             <div class="row"><span><b>Canvas</b><br /><small class="hint">What's due, announcements and grades, through a small script in your Google account.</small></span><span class="grow"></span><button type="button" id="canvasConnectBtn">${s.canvasBridge ? 'Canvas settings' : 'Connect Canvas'}</button></div>
           </div>
         </section>
@@ -340,6 +343,28 @@ export function settingsDialog(section) {
     apply();
     closeModal();
     document.dispatchEvent(new CustomEvent('cnt-gcal-connect'));
+  };
+  $('#gmailBtn').onclick = async (e) => {
+    const b = e.currentTarget;
+    const { gmailOn, connectGmail, disconnectGmail } = await import('../hub/gmail.js');
+    if (gmailOn()) {
+      disconnectGmail();
+      b.textContent = 'Connect Gmail';
+      $('#gmailInfo').textContent = 'Disconnected. Ask Claude no longer reads your email.';
+      return;
+    }
+    apply();
+    b.disabled = true;
+    try {
+      const email = await connectGmail();
+      b.textContent = 'Disconnect';
+      $('#gmailInfo').textContent = `Connected${email ? ` (${email})` : ''}, read-only: Ask Claude can search and read your email.`;
+      toast('Gmail connected.');
+    } catch (err) {
+      $('#gmailInfo').innerHTML = `<span class="warn">${esc(err.message)}</span>`;
+    } finally {
+      b.disabled = false;
+    }
   };
   $('#canvasConnectBtn').onclick = () => {
     apply();

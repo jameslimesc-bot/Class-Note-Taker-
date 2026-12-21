@@ -1374,3 +1374,29 @@ a.btn:hover { background: var(--fill-2); }
   .cv-course { flex-direction: column; align-items: stretch; }
   .cv-course select { max-width: none; }
 }
+
+/* Syllabus import */
+.sy-dlg { display: flex; flex-direction: column; gap: 10px; }
+.sy-dlg > p { margin: 0; }
+.sy-course select { margin-left: 6px; }
+.sy-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sy-pick #sySrcBox { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sy-pick #sySrcBox[hidden] { display: none; }
+.sy-pick select { margin: 0; max-width: 260px; }
+.sy-paste { flex-basis: 100%; }
+.sy-paste textarea { width: 100%; margin: 6px 0; }
+.sy-wait { display: flex; align-items: center; gap: 8px; padding: 14px 4px; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--sep); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sy-found { font-size: 14px; }
+.sy-caveat { margin: 0; }
+.sy-list { display: flex; flex-direction: column; gap: 12px; max-height: min(52vh, 520px); overflow: auto; padding-right: 2px; }
+.sy-group { display: flex; flex-direction: column; gap: 4px; }
+.sy-gh { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.sy-item { display: flex; align-items: flex-start; gap: 9px; padding: 7px 9px; border-radius: 9px; background: var(--fill-2); cursor: pointer; font-weight: 400; }
+.sy-item input { margin-top: 3px; }
+.sy-item span { display: flex; flex-direction: column; min-width: 0; }
+.sy-item b { font-weight: 600; font-size: 13.5px; }
+.sy-item small { font-size: 12px; }
+.sy-item .sy-when { color: var(--text); opacity: 0.8; }
+.sy-item.exam b { color: #ff3b30; }

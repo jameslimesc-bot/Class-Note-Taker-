@@ -20,7 +20,7 @@ export function renderGrades(box) {
   const s = getSettings();
   if (!H.courses.some((c) => c.id === open)) open = H.courses[0]?.id || null;
   box.innerHTML = `
-    <div class="hub-head"><h2>Grades</h2></div>
+    <div class="hub-head"><h2>Grades</h2><span class="grow"></span><button data-syllabus>${icon('file', 14)} Import a syllabus</button></div>
     <div class="gpa-row">
       <div class="hub-card stat"><div class="muted small">Term GPA</div><div class="big">${g.term == null ? '—' : g.term.toFixed(2)}</div><div class="muted small">${g.credits ? `${g.credits} credits counted` : 'Give your courses credits to count them'}</div></div>
       <div class="hub-card stat"><div class="muted small">Cumulative GPA</div><div class="big">${g.cumulative == null ? '—' : g.cumulative.toFixed(2)}</div>
@@ -32,6 +32,7 @@ export function renderGrades(box) {
         : '<div class="hub-card"><p class="muted">Add a course first (sidebar → New course), then track its grades here.</p></div>'
     }`;
 
+  $('[data-syllabus]', box).onclick = () => import('./syllabus.js').then((m) => m.syllabusDialog(open));
   $('#priorForm', box).onchange = (e) => {
     const f = new FormData(e.currentTarget);
     setSettings({ priorGpa: f.get('priorGpa'), priorCredits: f.get('priorCredits') });

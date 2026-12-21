@@ -954,6 +954,43 @@ export async function practiceTest({ course, sources, notes, count = 10, history
   return (out.questions || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length);
 }
 
+// ---------- Syllabus import ----------
+
+/**
+ * Read a syllabus and pull out what belongs in the student's calendar and grade book.
+ * `pdf` is a base64 PDF (read natively, tables included); otherwise `text`.
+ */
+export async function readSyllabus({ course, text = '', pdf = '', fileName = '', today, term, signal }) {
+  const content = [];
+  if (pdf) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf }, title: fileName || 'Syllabus' });
+  else content.push(block(`<syllabus${fileName ? ` name="${fileName.replace(/"/g, '')}"` : ''}>\n${text.slice(0, 180000)}\n</syllabus>`));
+  content.push(
+    block(
+      [
+        `Today is ${today}.${term?.start ? ` The current term runs ${term.start} to ${term.end || '?'}.` : ''} This is the syllabus for my course "${course?.name || ''}".`,
+        'Extract what I should put in my calendar and grade book. Be accurate: only include what the syllabus actually says, and never invent dates.',
+        '- course: its title, code, instructor, office hours and room as written ("" when not given).',
+        '- meetings: the weekly class times. days are numbers (0 Sunday … 6 Saturday), start/end 24h HH:MM. label like "Lecture", "Lab", "Recitation".',
+        '- grading: the grade categories with their weights in percent (numbers). If an item is split (e.g. two midterms at 15% each), make one category per item only when the syllabus lists them separately, else one category with the total.',
+        "- dates: every dated item that matters: exams and quizzes (kind exam), papers, problem sets, projects, presentations and other work that is due (kind deadline), field trips, guest lectures or required events (kind event), and days with no class or holidays (kind no_class). Skip ordinary weekly readings unless something is due. Dates as YYYY-MM-DD: when the syllabus gives no year, use the year that puts the date in the current term (or the coming months). When a date is given as a week number or a weekday of a week (\"Week 5 Tuesday\"), work out the date from the term start and the class days, and say so in notes. start/end as HH:MM when a time is given (for a due time like \"11:59pm\" put it in start), else \"\". notes: a few words (what to submit, chapters covered, how it's submitted), \"\" if nothing.",
+        '- term: the first and last day of classes if the syllabus says, as YYYY-MM-DD, else "".',
+        '- caveats: one or two short sentences about anything uncertain (e.g. "Dates in the schedule are marked tentative."), or "".',
+      ].join('\n'),
+    ),
+  );
+  const num = { type: 'number' };
+  const int = { type: 'integer' };
+  const schema = obj({
+    course: obj({ title: str, code: str, instructor: str, office_hours: str, place: str }),
+    meetings: arr(obj({ days: arr(int), start: str, end: str, place: str, label: str })),
+    grading: arr(obj({ name: str, weight: num })),
+    dates: arr(obj({ kind: { type: 'string', enum: ['exam', 'deadline', 'event', 'no_class'] }, title: str, date: str, start: str, end: str, place: str, notes: str })),
+    term: obj({ start: str, end: str }),
+    caveats: str,
+  });
+  return structured({ course, content, schema, effort: 'medium', what: 'the syllabus', signal });
+}
+
 /** Read a handwritten sketch page and turn it into Markdown notes. */
 export async function readHandwriting({ course, image, onUpdate, signal }) {
   const img = imageBlock(image);

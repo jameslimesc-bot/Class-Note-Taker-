@@ -4,8 +4,9 @@ import { extractSections, textToSections, slidesTextToSections, canExtract } fro
 
 const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 export const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
-// Google Calendar access is asked for only once the student turns on calendar sync.
-const scopes = () => DRIVE_SCOPES + (getSettings().gcalSync ? ` ${CAL_SCOPE} https://www.googleapis.com/auth/calendar.readonly` : '');
+export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+// Google Calendar and Gmail access are asked for only once the student turns them on.
+const scopes = () => DRIVE_SCOPES + (getSettings().gcalSync ? ` ${CAL_SCOPE} https://www.googleapis.com/auth/calendar.readonly` : '') + (getSettings().gmail ? ` ${GMAIL_SCOPE}` : '');
 let granted = '';
 /** True when the current sign-in includes this permission. */
 export const hasScope = (s) => isConnected() && granted.split(' ').includes(s);
@@ -288,6 +289,8 @@ export const findFolder = (name, parent) => findOrCreateFolder(name, parent);
 
 /** A request to another Google API with the same sign-in (used for Google Calendar). */
 export const googleApi = (url, opts = {}) => api(url, { label: 'Google Calendar', ...opts });
+/** Gmail, read-only, with the same sign-in. */
+export const gmailApi = (path) => api(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { label: 'Gmail' });
 
 /** Read-only calendar access, for listing calendars and for extra accounts. */
 export const CAL_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';

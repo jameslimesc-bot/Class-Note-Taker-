@@ -45,6 +45,7 @@ export const DEFAULTS = {
   feeds: [], // event lists: [{ id, url, name, color, show }]
   feedHidden: [], // events marked "not interested"
   feedsSeeded: false, // Georgetown lists added on first open
+  gmail: false, // Ask Claude can search and read Gmail (read-only, with the Google sign-in)
   canvasUrl: '', // the school's Canvas address, e.g. https://school.instructure.com
   canvasBridge: '', // the student's Canvas bridge (Apps Script web app …/exec)
   canvasKey: '', // private key the bridge checks

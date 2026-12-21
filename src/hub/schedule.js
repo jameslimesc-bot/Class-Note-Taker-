@@ -58,7 +58,7 @@ export function renderSchedule(box) {
   const cl = clashes(list);
   const clashSet = new Set(cl.flatMap((x) => [x.a.m.id, x.b.m.id]));
   box.innerHTML = `
-    <div class="hub-head"><h2>Schedule</h2><span class="muted">${esc(t.name || '')}${termWeek() ? ` · ${termWeek()}` : ''}</span></div>
+    <div class="hub-head"><h2>Schedule</h2><span class="muted">${esc(t.name || '')}${termWeek() ? ` · ${termWeek()}` : ''}</span><span class="grow"></span><button data-syllabus>${icon('file', 14)} Import a syllabus</button></div>
     <div class="hub-card term-card">
       <form id="termForm" class="row wrap">
         <label>Term<input name="name" value="${esc(t.name)}" placeholder="e.g. Spring 2027" /></label>
@@ -84,6 +84,7 @@ export function renderSchedule(box) {
         .map((a) => `<div class="ct-row">${dot(a.color)}<div class="grow"><b>${esc(a.name)}</b><div class="muted small">${(a.meetings || []).map((m) => esc(meetingText(m))).join('<br>') || 'No regular times'}</div></div><button data-act="${a.id}">Edit</button></div>`)
         .join('') || '<p class="muted">Clubs, sports, a job or volunteering: add them in Activities and their times show here.</p>'}</div>
     </div>`;
+  box.querySelector('[data-syllabus]').onclick = () => import('./syllabus.js').then((m) => m.syllabusDialog());
 
   const form = $('#termForm', box);
   form.onchange = async () => {
