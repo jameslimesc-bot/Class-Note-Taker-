@@ -436,26 +436,29 @@ export async function syncDrive() {
     if (S.course === course) renderSources();
   }
 }
-export async function folderPicker() {
+/** Pick a Drive folder. By default it's linked to the course; `onPick(folder)` uses it for something else. */
+export async function folderPicker(opts = {}) {
+  const pick = typeof opts?.onPick === 'function' ? opts.onPick : linkFolder;
+  const act = opts?.action || 'Link this folder';
   try {
     if (!drive.isConnected()) await drive.connect();
   } catch (e) {
     return toast(e.message, { error: true, ms: 7000 });
   }
   const crumbs = [{ id: 'root', name: 'My Drive' }];
-  openModal(`<h2>Link a Google Drive folder <button class="icon-btn" data-close>${icon('x')}</button></h2>
+  openModal(`<h2>${esc(opts?.title || 'Link a Google Drive folder')} <button class="icon-btn" data-close>${icon('x')}</button></h2>
     <div class="row"><input type="search" id="folderSearch" placeholder="Search folders by name, or paste a folder link" style="flex:1" /><button id="folderGo">Search</button></div>
     <div class="row"><button class="link" data-root="root">My Drive</button> · <button class="link" data-root="shared">Shared with me</button></div>
     <div class="crumbs" id="crumbs"></div>
     <div class="folder-list" id="folderList"><div class="muted">Loading…</div></div>
-    <div class="modal-foot"><button data-close>Cancel</button><button class="primary" id="linkHere">Link this folder</button></div>`);
+    <div class="modal-foot"><button data-close>Cancel</button><button class="primary" id="linkHere">${esc(act)}</button></div>`);
   const list = $('#folderList');
   const show = async (folders, files = []) => {
     list.innerHTML = folders.length || files.length ? '' : '<div class="muted">This folder is empty.</div>';
     for (const f of folders) {
-      const row = h(`<div>${icon('folder', 15)} <span>${esc(f.name)}</span><button class="open link">Link</button></div>`);
+      const row = h(`<div>${icon('folder', 15)} <span>${esc(f.name)}</span><button class="open link">${opts?.action ? 'Use' : 'Link'}</button></div>`);
       row.onclick = (e) => {
-        if (e.target.closest('.open')) return linkFolder(f);
+        if (e.target.closest('.open')) return pick(f);
         crumbs.push({ id: f.id, name: f.name });
         load();
       };
@@ -465,7 +468,7 @@ export async function folderPicker() {
     for (const f of readable.slice(0, 50)) list.appendChild(h(`<div class="file-row">${icon('file', 14)} <span>${esc(f.name)}</span></div>`));
     if (readable.length > 50) list.appendChild(h(`<div class="file-row muted">…and ${readable.length - 50} more</div>`));
     const n = readable.length;
-    $('#linkHere').textContent = ['root', 'shared'].includes(crumbs[crumbs.length - 1].id) || crumbs[0].name.startsWith('Search') ? 'Link this folder' : `Link this folder${n ? ` (${n} file${n === 1 ? '' : 's'} here${folders.length ? ' + sub-folders' : ''})` : ''}`;
+    $('#linkHere').textContent = ['root', 'shared'].includes(crumbs[crumbs.length - 1].id) || crumbs[0].name.startsWith('Search') ? act : `${act}${n ? ` (${n} file${n === 1 ? '' : 's'} here${folders.length ? ' + sub-folders' : ''})` : ''}`;
   };
   const renderCrumbs = () => {
     $('#crumbs').innerHTML = crumbs.map((c, i) => `<button data-i="${i}">${esc(c.name)}</button>`).join(' › ');
@@ -496,7 +499,7 @@ export async function folderPicker() {
     try {
       if (id && /drive\.google|^[\w-]{20,}$/.test(q)) {
         const f = await drive.getFile(id);
-        return linkFolder(f);
+        return pick(f);
       }
       crumbs.splice(1);
       crumbs[0] = { id: 'root', name: `Search: ${q}` };
@@ -512,7 +515,7 @@ export async function folderPicker() {
     crumbs.splice(0, crumbs.length, { id: b.dataset.root, name: b.textContent });
     load();
   }));
-  $('#linkHere').onclick = () => linkFolder(crumbs[crumbs.length - 1]);
+  $('#linkHere').onclick = () => pick(crumbs[crumbs.length - 1]);
   load();
 }
 export async function linkFolder(f) {

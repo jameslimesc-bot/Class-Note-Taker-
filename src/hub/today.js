@@ -11,6 +11,7 @@ import { eventDialog, openOccurrence, parseQuick, toggleTodo } from './events.js
 import { feedOccurrences, shownFeeds } from './feeds.js';
 import { askHub, looksLikeQuestion } from './askhub.js';
 import { canvasOn, canvasAnnouncements, CV } from './canvas.js';
+import { P as PL } from './plaud.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -58,6 +59,9 @@ export function renderToday(box) {
     soon: soon.length
       ? `<div class="hub-card"><h3>${icon('cal-clock', 15)} Coming up</h3><div class="occ-list" data-list="soon">${soon.slice(0, 10).map((o) => occRow(o, { showDay: true })).join('')}</div></div>`
       : '',
+    plaud: PL.fresh?.length
+      ? `<div class="hub-card lb-card"><h3>${icon('audio', 15)} ${PL.fresh.length} new recording${PL.fresh.length === 1 ? '' : 's'}</h3><p class="muted small">${esc(PL.fresh.slice(0, 3).map((f) => f.name).join(' · '))}</p><div class="row"><button class="primary" data-plaud>${icon('sparkles', 14)} Turn into notes</button></div></div>`
+      : '',
     canvas: news.length
       ? `<div class="hub-card"><h3>${icon('study', 15)} New on Canvas</h3><div class="cv-news">${news
           .map((a) => `<a class="cv-ann" href="${esc(a.url)}" target="_blank" rel="noopener">${dot(a.color)}<span><b>${esc(a.title)}</b><small class="muted">${esc(a.course)} · ${esc(relDay(a.when))}${a.author ? ` · ${esc(a.author)}` : ''}</small></span></a>`)
@@ -81,7 +85,7 @@ export function renderToday(box) {
   };
   if (!cards.now && !cards.today && !cards.due && !cards.soon)
     cards.today = `<div class="hub-card quiet-card"><p><b>Nothing scheduled or due.</b></p><p class="muted">Type an exam, deadline or event in the box above${hasSetup ? '' : `, and add your class times in <button class="link" data-tab="schedule">Schedule</button> so the right lecture opens when class starts`}.</p></div>`;
-  const cols = [[cards.now, cards.today, cards.due], [cards.soon, cards.canvas, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
+  const cols = [[cards.now, cards.today, cards.due], [cards.plaud, cards.soon, cards.canvas, cards.campus], [cards.study, cards.grades]].map((c) => c.join('')).filter((c) => c.trim());
 
   box.innerHTML = `
     <div class="today-head">
@@ -98,6 +102,7 @@ export function renderToday(box) {
     el.onkeydown = (e) => e.key === 'Enter' && open();
   });
   $$('[data-tab]', box).forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  $('[data-plaud]', box)?.addEventListener('click', () => import('./plaud.js').then((m) => m.plaudDialog()));
   $('[data-canvas]', box)?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('cnt-canvas-connect')));
   $$('[data-open]', box).forEach((b) => (b.onclick = () => openLecture(b.dataset.open)));
   $$('[data-rec]', box).forEach((b) => (b.onclick = () => openLecture(b.dataset.rec, null, { record: true })));

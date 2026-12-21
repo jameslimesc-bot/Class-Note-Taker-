@@ -1400,3 +1400,22 @@ a.btn:hover { background: var(--fill-2); }
 .sy-item small { font-size: 12px; }
 .sy-item .sy-when { color: var(--text); opacity: 0.8; }
 .sy-item.exam b { color: #ff3b30; }
+
+/* Lecture Brain */
+.lb-dlg { display: flex; flex-direction: column; gap: 10px; }
+.lb-dlg > p { margin: 0; }
+.lb-rows { display: flex; flex-direction: column; gap: 4px; max-height: min(55vh, 540px); overflow: auto; }
+.lb-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(140px, 220px) auto auto; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 9px; background: var(--fill-2); }
+.lb-row select { margin: 0; }
+.lb-name { display: flex; flex-direction: column; min-width: 0; }
+.lb-name b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-state:empty { display: none; }
+.lb-row.busy { outline: 1px solid var(--accent); }
+.lb-row.busy .lb-state::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; border: 2px solid var(--sep); border-top-color: var(--accent); animation: spin 0.8s linear infinite; vertical-align: -1px; }
+.lb-row.done { opacity: 0.85; }
+.lb-card .row { margin-top: 6px; }
+.lb-card p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .lb-row { grid-template-columns: auto minmax(0, 1fr); }
+  .lb-row select, .lb-row .lb-state, .lb-row [data-skip] { grid-column: 2; justify-self: start; }
+}

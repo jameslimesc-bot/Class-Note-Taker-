@@ -99,7 +99,7 @@ async function api(path, { method = 'GET', headers = {}, body, raw = false, base
   return raw ? res : res.json();
 }
 
-const FIELDS = 'id,name,mimeType,modifiedTime,size,parents,shortcutDetails,webViewLink';
+const FIELDS = 'id,name,mimeType,modifiedTime,createdTime,size,parents,shortcutDetails,webViewLink';
 
 async function list(q, { orderBy = 'folder,name', pageSize = 200, max = Infinity } = {}) {
   const files = [];

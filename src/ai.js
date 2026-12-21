@@ -954,6 +954,40 @@ export async function practiceTest({ course, sources, notes, count = 10, history
   return (out.questions || []).filter((q) => q.options?.length >= 2 && q.answer >= 0 && q.answer < q.options.length);
 }
 
+// ---------- Lecture Brain: a recorded lecture's transcript → notes ----------
+
+/**
+ * Notes from a whole-lecture transcript (e.g. a Plaud recording): a title, summary, key concepts,
+ * readings and other works mentioned, likely exam topics and logistics.
+ */
+export async function lectureBrain({ course, transcript, fileName = '', date = '', signal }) {
+  const content = [
+    block(`<lecture_transcript course="${(course?.name || '').replace(/"/g, '')}"${date ? ` date="${date}"` : ''}${fileName ? ` file="${fileName.replace(/"/g, '')}"` : ''}>\n${transcript.slice(0, 160000)}\n</lecture_transcript>`),
+    block(
+      [
+        'This is a recording transcript of one of my lectures (speech recognition, so expect misheard words and names: correct them from context, and use the course’s usual terms). It may begin with a summary the recorder made; rely on the transcript itself.',
+        'Write my study notes for it:',
+        '- title: a short, specific lecture title (the topic, not "Lecture 5").',
+        '- summary: 4–8 bullets on what the lecture covered and argued, in order.',
+        "- key_concepts: the important terms, models, cases and findings, each with a 1–3 sentence explanation as the lecturer presented it (include numbers, examples and who said what when it matters).",
+        '- readings: every reading, paper, book, report, dataset, author or case the lecturer mentioned or assigned, with what was said about it ("" if nothing).',
+        '- exam_topics: what is likely to be examined, judging by emphasis ("this will be on the exam", repetition, time spent, "make sure you understand"), each with why.',
+        '- logistics: announcements about deadlines, exams, assignments, office hours or changes, as said (empty if none).',
+        'Write plainly and concisely. LaTeX with $...$ is allowed. Leave a list empty rather than inventing anything.',
+      ].join('\n'),
+    ),
+  ];
+  const schema = obj({
+    title: str,
+    summary: arr(str),
+    key_concepts: arr(obj({ term: str, explanation: str })),
+    readings: arr(obj({ title: str, detail: str })),
+    exam_topics: arr(obj({ topic: str, why: str })),
+    logistics: arr(str),
+  });
+  return structured({ course, content, schema, effort: 'low', what: 'the lecture notes', signal });
+}
+
 // ---------- Syllabus import ----------
 
 /**

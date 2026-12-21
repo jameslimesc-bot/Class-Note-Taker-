@@ -50,7 +50,7 @@ export const HUB_TOOLS = [
   {
     name: 'search_notes',
     description:
-      "Search all of the student's lecture notes (their own and the AI live notes), across every course, by words. Returns the best-matching lectures with an id and a snippet. Use read_lecture to read one in full.",
+      "Search all of the student's lectures across every course and the whole semester: their own notes, the AI notes and the lecture transcripts (including imported recordings), by words. Returns the best-matching lectures with an id and a snippet. Use read_lecture to read one in full.",
     input_schema: {
       type: 'object',
       properties: { query: { type: 'string' }, course: { type: 'string', description: 'Optional course name to search within.' } },
@@ -228,7 +228,7 @@ export function hubTools({ confirm }) {
       const hits = H.notes
         .filter((n) => !c || n.courseId === c.id)
         .map((n) => {
-          const text = `${n.content || ''}\n${n.aiNotes || ''}`;
+          const text = `${n.content || ''}\n${n.aiNotes || ''}\n${(n.transcript || []).map((t) => t.text).join(' ')}`;
           return { n, text, s: score(`${n.title} ${n.title} ${text}`, terms) };
         })
         .filter((x) => x.s > 0)
@@ -248,7 +248,8 @@ export function hubTools({ confirm }) {
       await ready({ notes: true });
       const n = H.notes.find((x) => x.id === id);
       if (!n) return 'No lecture with that id.';
-      return `${n.title || 'Untitled'} · ${courseById(n.courseId)?.name || ''} · ${n.date || ''}\n\n<my_notes>\n${clip(n.content || '(empty)', 30000)}\n</my_notes>${n.aiNotes ? `\n\n<ai_live_notes>\n${clip(n.aiNotes, 15000)}\n</ai_live_notes>` : ''}`;
+      const tr = (n.transcript || []).map((t) => `${t.clock ? `[${t.clock}] ` : ''}${t.text}`).join('\n');
+      return `${n.title || 'Untitled'} · ${courseById(n.courseId)?.name || ''} · ${n.date || ''}${n.plaud ? ' · imported recording' : ''}\n\n<my_notes>\n${clip(n.content || '(empty)', 30000)}\n</my_notes>${n.aiNotes ? `\n\n<ai_notes>\n${clip(n.aiNotes, 15000)}\n</ai_notes>` : ''}${tr ? `\n\n<transcript note="speech recognition, expect errors">\n${clip(tr, 60000)}\n</transcript>` : ''}`;
     },
 
     async get_overview() {

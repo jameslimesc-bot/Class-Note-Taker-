@@ -50,6 +50,7 @@ export async function openHub(tab) {
   if (shownFeeds().length) refreshFeeds().then(() => hub.open && refreshHub());
   if (gcalEnabled() && Date.now() - gcal.lastSync > 5 * 60000) syncCalendar();
   if (canvasOn()) refreshCanvas();
+  if (getSettings().plaudFolder) import('./plaud.js').then((m) => m.checkPlaud());
 }
 
 export function closeHub() {
@@ -193,6 +194,7 @@ export function wireHub() {
     if (hub.open) refreshHub();
   });
   document.addEventListener('cnt-gcal-connect', () => calendarSetup());
+  document.addEventListener('cnt-plaud-state', () => hub.open && hub.tab === 'today' && !document.querySelector('#hubBody input:focus') && refreshHub());
   document.addEventListener('cnt-canvas-connect', () => import('./canvas-ui.js').then((m) => m.canvasDialog()));
   document.addEventListener('cnt-canvas-state', () => hub.open && ['today', 'calendar', 'grades'].includes(hub.tab) && !document.querySelector('#hubBody input:focus') && refreshHub());
   document.addEventListener('cnt-feeds-state', () => hub.open && ['events', 'today', 'calendar'].includes(hub.tab) && !document.querySelector('#hubBody input:focus') && refreshHub());

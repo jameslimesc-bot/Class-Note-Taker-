@@ -45,6 +45,8 @@ export const DEFAULTS = {
   feeds: [], // event lists: [{ id, url, name, color, show }]
   feedHidden: [], // events marked "not interested"
   feedsSeeded: false, // Georgetown lists added on first open
+  plaudFolder: null, // Lecture Brain: the Drive folder with recording transcripts { id, name }
+  plaudSkipped: [], // transcript files the student chose not to import
   gmail: false, // Ask Claude can search and read Gmail (read-only, with the Google sign-in)
   canvasUrl: '', // the school's Canvas address, e.g. https://school.instructure.com
   canvasBridge: '', // the student's Canvas bridge (Apps Script web app …/exec)

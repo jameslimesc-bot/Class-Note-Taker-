@@ -178,6 +178,9 @@ export function settingsDialog(section) {
             <div class="row"><button type="button" id="gcalConnectBtn">Connect Google Calendar</button></div>
           </div>
           <div class="set-card">
+            <div class="row"><span><b>Lecture Brain</b><br /><small class="hint">${s.plaudFolder ? `Reading transcripts from <b>${esc(s.plaudFolder.name)}</b> in Google Drive.` : 'Turn recording transcripts (e.g. Plaud’s) in a Google Drive folder into lectures with notes.'}</small></span><span class="grow"></span><button type="button" id="plaudBtn">${s.plaudFolder ? 'Import new' : 'Choose folder'}</button></div>
+          </div>
+          <div class="set-card">
             <div class="row"><span><b>Gmail</b><br /><small class="hint" id="gmailInfo">${s.gmail ? 'Connected, read-only: Ask Claude can search and read your email. It can’t send or change anything.' : 'Let Ask Claude search and read your email (read-only), e.g. “anything from my professors this week?”. Uses your Google sign-in; turn on the Gmail API first (README → “Gmail”).'}</small></span><span class="grow"></span><button type="button" id="gmailBtn">${s.gmail ? 'Disconnect' : 'Connect Gmail'}</button></div>
           </div>
           <div class="set-card">
@@ -343,6 +346,12 @@ export function settingsDialog(section) {
     apply();
     closeModal();
     document.dispatchEvent(new CustomEvent('cnt-gcal-connect'));
+  };
+  $('#plaudBtn').onclick = async () => {
+    apply();
+    closeModal();
+    const m = await import('../hub/plaud.js');
+    m.plaudDialog();
   };
   $('#gmailBtn').onclick = async (e) => {
     const b = e.currentTarget;
